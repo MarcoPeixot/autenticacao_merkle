@@ -77,11 +77,19 @@ Entraram os conjuntos de teste, o benchmark e uma primeira rodada de medições,
 5. **Testes** (`tests/test_conjuntos.py`, `tests/test_benchmark.py`). Mais 31, agora são 128. As árvores complementares batem com o modelo e com as provas dos testes do C, e os formatos batem com a especificação.
 6. **Primeira rodada** (`bench/dados/`, `docs/benchmark.md`). Benchmark completo no Docker, preliminar até o C passar nos vetores compartilhados.
 
+## Sétima entrega (30/11/2026)
+
+Ajustes da frente A pedidos no feedback da proposta.
+
+1. **Módulos de terceiros** (`docs/modulos-de-terceiros.md`). Como o kernel aceita hoje um módulo de fora: keyrings, MOK, `sig_enforce`, lockdown e o estado do SBAT. O que já se discutiu sobre o patch, do RFC à v5. E o exemplo que encaixa na proposta: módulos pré-compilados pela distribuição para um kernel exato, como os da NVIDIA no Ubuntu e no RHEL 10, no lugar do DKMS.
+2. **Posição** (`docs/hipoteses.md`). A hipótese passa a ser descartada por argumento direto, e o teste exaustivo fica como confirmação.
+3. **Mutações** (`tools/mutar_verificador.py`). O relatório separa as checagens sem as quais o ataque passa (16) das que outra regra ainda cobre (5).
+
 ## Resultados
 
 ### Testes
 
-128 de 128 passando em Python 3.9. No teste de mutação do modelo em Python os testes pegaram os 8 defeitos. No do verificador em C, acusaram 21 das 22 checagens retiradas, e a que sobra é redundante.
+129 de 129 passando, em Python 3.9 e 3.15. No teste de mutação do modelo em Python os testes pegaram os 8 defeitos. No do verificador em C, acusaram 21 das 22 checagens retiradas: sem a checagem, o ataque passa em 16 e outra regra ainda recusa em 5. A que sobra é redundante.
 
 ### Comparação com o código do patch: igual
 
@@ -99,6 +107,8 @@ Para ver se a comparação acusa erro, rodamos também com o modelo gravando a p
 Rodou em Linux aarch64. Não testamos em x86_64.
 
 ### Hipótese da posição: descartada
+
+A posição inteira entra no hash da folha. Uma posição errada muda a folha, e a prova só fecharia com uma segunda pré-imagem do SHA-256. O teste exaustivo confirma isso.
 
 Tentamos todo módulo com toda posição e com os irmãos de toda prova, em árvores de 1 a 32 módulos. Só deveria passar a posição certa com a prova certa.
 
@@ -207,7 +217,7 @@ Testamos os seis jeitos de uma autoridade tentar passar um módulo pela árvore 
 | V3 estado | Aceitar versão antiga, outro manifesto com a mesma versão ou geração revogada | R5, R6 | ML-DSA não forjável; colisão do SHA-256 |
 
 Tiramos do verificador 22 checagens, uma por vez, e rodamos os testes:
-- 21 foram acusadas;
+- 21 foram acusadas, e em 16 delas o ataque passa sem a checagem;
 - a que sobra é a de zero folhas, que a profundidade e a posição já cobrem;
 - na primeira rodada, duas sobreviveram e mostraram buracos nos testes: uma árvore sem dono na política e o `revogar` com tabela de outro assinante. Ganharam testes, junto com o de tabela antiga com os mesmos mínimos.
 
