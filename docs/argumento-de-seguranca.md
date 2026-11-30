@@ -45,7 +45,7 @@ Por isso, mesmo com a chave de revogação corrompida (A3), a geração mínima 
 
 [`mutacoes-do-verificador.md`](mutacoes-do-verificador.md) tira uma checagem do verificador por vez e roda os testes. As 22 checagens cobrem as regras de R1 a R7 e as três violações:
 
-- 21 foram acusadas por algum teste;
+- 21 foram acusadas por algum teste, e em 16 delas o ataque passa sem a checagem: o verificador aceita o que devia recusar;
 - 5 delas foram acusadas com outro motivo, porque outra checagem também recusa o caso: tamanho da prova, autorização para a árvore, árvore 0, profundidade e posição. São defesas em profundidade;
 - a única que sobrevive é a de zero folhas, redundante porque a profundidade e a posição já recusam.
 

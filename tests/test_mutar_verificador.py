@@ -68,6 +68,15 @@ class Relatorio(unittest.TestCase):
         self.assertIn("**sobreviveu**", texto)
         self.assertIn("## Problemas", texto)
 
+    def test_separa_ataque_que_passa_de_outra_regra_que_recusa(self):
+        mutacao = next(m for m in MUTACOES if m.sobrevive_porque is None)
+        passa = Resultado(mutacao, True, "`kernel`: esperado KERNEL_INCOMPATIVEL, veio OK")
+        recusa = Resultado(mutacao, True, "`posicao`: esperado POSICAO_INVALIDA, veio ENOKEY")
+        texto = relatorio([passa, recusa])
+        self.assertIn("| o ataque passa |", texto)
+        self.assertIn("| outra regra recusa |", texto)
+        self.assertIn("o ataque passa em 1 e outra regra ainda recusa em 1", texto)
+
     def test_sobrevivente_esperada_nao_e_problema(self):
         esperada = next(m for m in MUTACOES if m.sobrevive_porque is not None)
         resultado = Resultado(esperada, False, "")

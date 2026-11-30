@@ -3,12 +3,16 @@
 | Hipótese | Estado |
 | --- | --- |
 | H1: busca multi-alvo nos nós internos | testada em 24/11/2026: não vale dentro de uma árvore, vale entre árvores |
-| H2: uso indevido da posição | testada em 23/11/2026, descartada |
+| H2: uso indevido da posição | descartada por argumento direto; o teste de 23/11/2026 confirma |
 | H3: troca de origem entre autoridades | testada em 27/11/2026 no verificador em C, descartada |
 
 ## H2: posição
 
-`pos` é usado de dois jeitos no patch: os bits baixos escolhem o caminho e os 32 bits entram no hash da folha. Além disso, a raiz guarda o número de níveis mas não o de módulos, então o verificador não sabe se `pos` existe. Testamos se dá para explorar isso.
+`pos` é usado de dois jeitos no patch: os bits baixos escolhem o caminho e os 32 bits entram no hash da folha. Além disso, a raiz guarda o número de níveis mas não o de módulos, então o verificador não sabe se `pos` existe.
+
+**Argumento direto.** A folha é `SHA-256(0x01 || pos || módulo)`, com os 32 bits de `pos`, e o verificador a recalcula com a posição que a prova declara. Se essa posição não é a do módulo, a entrada do hash da folha não é a honesta. Para a prova fechar na raiz, algum hash do caminho teria de coincidir com o honesto a partir de outra entrada, o que é uma segunda pré-imagem do SHA-256. O tamanho da prova é fixo, então também não dá para usar um caminho de outro comprimento. Sem quebrar o SHA-256, nenhuma posição errada passa, nem as que não existem nem as que fazem o mesmo caminho (`pos + 2^níveis`). O argumento é o mesmo da violação V1 em [`argumento-de-seguranca.md`](argumento-de-seguranca.md).
+
+O teste abaixo confirma isso e mostra o que acontece quando a posição sai da folha.
 
 Para árvores de 1 a 32 módulos, tentamos todo módulo com toda posição de 0 a 2^(níveis+1) - 1 e com os irmãos de toda prova da árvore. Só deveria passar a posição certa com a prova certa. Rodamos o mesmo teste em uma variante sem a posição na folha.
 

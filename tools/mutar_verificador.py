@@ -7,8 +7,9 @@ nenhum teste depende daquela checagem, ou outra checagem já cobre o caso.
 
 Cada mutação diz a regra da especificação (``spec/README.md``) e a violação do
 modelo de ameaças (``docs/modelo-de-ameacas.md``) que a checagem ajuda a barrar.
-Acusada quer dizer que algum teste percebe a falta da checagem, não que o
-ataque passaria: às vezes outra checagem recusa com outro motivo.
+Para cada mutação acusada, o relatório diz se o ataque do caso que mudou
+passa sem a checagem (o verificador aceita) ou se outra regra ainda o recusa,
+com outro motivo.
 
 Precisa de Docker. Uso, a partir da raiz do repositório:
 
@@ -245,23 +246,26 @@ def medir() -> List[Resultado]:
         return list(execucoes.map(uma, MUTACOES))
 
 
+def efeito(resultado: Resultado) -> str:
+    """O que acontece sem a checagem: o ataque passa, outra regra recusa, ou nenhum teste percebe."""
+    if not resultado.acusada:
+        return "sobrevive, como esperado" if resultado.mutacao.sobrevive_porque else "**sobreviveu**"
+    return "o ataque passa" if resultado.caso.endswith(", veio OK") else "outra regra recusa"
+
+
 def relatorio(resultados: Sequence[Resultado]) -> str:
     acusadas = sum(r.acusada for r in resultados)
+    passa = sum(efeito(r) == "o ataque passa" for r in resultados)
     linhas = [
-        f"{acusadas} de {len(resultados)} mutações acusadas.",
+        f"{acusadas} de {len(resultados)} mutações acusadas. Sem a checagem, o ataque passa em {passa} "
+        f"e outra regra ainda recusa em {acusadas - passa}.",
         "",
-        "| Regra | Violação | Checagem retirada | Resultado | Primeiro caso que mudou |",
+        "| Regra | Violação | Checagem retirada | Sem a checagem | Primeiro caso que mudou |",
         "| --- | --- | --- | --- | --- |",
     ]
     for r in resultados:
         m = r.mutacao
-        if r.acusada:
-            situacao = "acusada"
-        elif m.sobrevive_porque:
-            situacao = "sobrevive, como esperado"
-        else:
-            situacao = "**sobreviveu**"
-        linhas.append(f"| {', '.join(m.regras)} | {m.violacao} | {m.descricao} | {situacao} | {r.caso or '–'} |")
+        linhas.append(f"| {', '.join(m.regras)} | {m.violacao} | {m.descricao} | {efeito(r)} | {r.caso or '–'} |")
 
     esperadas = [r for r in resultados if not r.acusada and r.mutacao.sobrevive_porque]
     if esperadas:
@@ -285,9 +289,8 @@ def main() -> int:
             "Gerado por `python3 -m tools.mutar_verificador --gravar` (precisa de Docker). "
             "Cada linha tira uma checagem do verificador numa cópia do repositório e roda "
             "`make -C verifier test` no Debian 13. A leitura está em `docs/argumento-de-seguranca.md`.\n\n"
-            "Acusada quer dizer que algum teste percebeu a falta da checagem. Não quer dizer que o "
-            "ataque passaria: às vezes outra checagem recusa com outro motivo, e a coluna da direita "
-            "mostra qual.\n\n"
+            "A coluna \"Sem a checagem\" diz se o ataque do caso que mudou passa (o verificador aceita) "
+            "ou se outra regra ainda o recusa, com o motivo que aparece na coluna da direita.\n\n"
         )
         SAIDA.write_text(cabecalho + texto + "\n", encoding="utf-8")
         print(f"\ngravado em {SAIDA.relative_to(RAIZ_DO_REPOSITORIO)}")
