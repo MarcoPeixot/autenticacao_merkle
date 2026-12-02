@@ -49,8 +49,25 @@ bool ler_manifesto(struct bytes bruto, struct manifesto *saida)
     return saida->arvore != 0 && saida->autoridade != 0 && saida->versao != 0;
 }
 
+bool ler_declaracao_modulo(struct bytes bruto, struct declaracao_modulo *saida)
+{
+    if (bruto.tamanho < DECLARACAO_MODULO_BYTES || !cabecalho(bruto, "AMMS", 1))
+        return false;
+
+    const unsigned char *dados = bruto.dados;
+    saida->pacote = ler_u32(dados + 5);
+    saida->autoridade = ler_u32(dados + 9);
+    saida->versao = ler_u64(dados + 13);
+    saida->kernel = dados + 21;
+    saida->permissoes = ler_u64(dados + 53);
+    saida->componente = ler_u32(dados + DECLARACAO_PACOTE_BYTES);
+    saida->geracao = ler_u64(dados + DECLARACAO_PACOTE_BYTES + 4);
+    saida->hash_modulo = dados + DECLARACAO_PACOTE_BYTES + 12;
+    return saida->pacote != 0 && saida->autoridade != 0 && saida->versao != 0;
+}
+
 static bool ler_autorizacoes(struct bytes *resto, uint32_t quantidade, uint32_t autoridade,
-                             const struct manifesto *manifesto, uint32_t componente,
+                             uint32_t arvore_pedida, uint32_t autoridade_pedida, uint32_t componente,
                              struct politica_mrauth *saida)
 {
     if (quantidade > resto->tamanho / AUTORIZACAO_BYTES)
@@ -67,8 +84,8 @@ static bool ler_autorizacoes(struct bytes *resto, uint32_t quantidade, uint32_t 
         arvore_anterior = arvore;
         componente_anterior = atual;
 
-        if (manifesto && arvore == manifesto->arvore) {
-            if (autoridade == manifesto->autoridade) {
+        if (arvore == arvore_pedida) {
+            if (autoridade == autoridade_pedida) {
                 saida->autoriza_arvore = true;
                 if (atual == componente)
                     saida->autorizacao = entrada;
@@ -80,7 +97,7 @@ static bool ler_autorizacoes(struct bytes *resto, uint32_t quantidade, uint32_t 
     return true;
 }
 
-bool ler_politica(struct bytes bruto, const struct manifesto *manifesto, uint32_t componente,
+bool ler_politica(struct bytes bruto, uint32_t arvore, uint32_t autoridade_pedida, uint32_t componente,
                   struct politica_mrauth *saida)
 {
     if (bruto.tamanho < 6 || !cabecalho(bruto, "AMPO", 1))
@@ -112,10 +129,10 @@ bool ler_politica(struct bytes bruto, const struct manifesto *manifesto, uint32_
         if (autoridade <= anterior)
             return false;
         anterior = autoridade;
-        if (manifesto && autoridade == manifesto->autoridade)
+        if (autoridade == autoridade_pedida)
             saida->chave_autoridade = entrada + 4;
         if (!ler_autorizacoes(&bruto, ler_u32(entrada + 4 + chave_bytes), autoridade,
-                              manifesto, componente, saida))
+                              arvore, autoridade_pedida, componente, saida))
             return false;
     }
     return bruto.tamanho == 0;
@@ -156,16 +173,18 @@ bool ler_revogacao(struct bytes bruto, size_t assinatura_bytes, struct tabela_re
 
 bool ler_estado(struct bytes bruto, size_t assinatura_bytes, struct estado_mrauth *saida)
 {
-    if (bruto.tamanho < ESTADO_CABECALHO || !cabecalho(bruto, "AMES", 1))
+    if (bruto.tamanho < ESTADO_CABECALHO ||
+        (!cabecalho(bruto, "AMES", 1) && !cabecalho(bruto, "AMES", 2)))
         return false;
 
+    size_t largura = bruto.dados[4] == 2 ? VERSAO_COM_COMPROVANTE_BYTES : VERSAO_BYTES;
     size_t tamanho = ler_u32(bruto.dados + 5);
     consumir(&bruto, ESTADO_CABECALHO);
     const unsigned char *tabela = consumir(&bruto, tamanho);
     const unsigned char *quantidade = consumir(&bruto, 4);
     return tabela && quantidade && ler_revogacao((struct bytes){ tabela, tamanho }, assinatura_bytes,
                                                  &saida->revogacao) &&
-           ler_registros(bruto, ler_u32(quantidade), VERSAO_BYTES, true, &saida->versoes);
+           ler_registros(bruto, ler_u32(quantidade), largura, true, &saida->versoes);
 }
 
 static size_t buscar(const struct registros *lista, uint32_t id)
@@ -198,42 +217,48 @@ uint64_t valor_registro(const struct registros *lista, uint32_t id)
     return registro ? ler_u64(registro + 4) : 0;
 }
 
-bool montar_estado(struct bytes tabela, const struct registros *versoes, uint32_t arvore,
-                   uint64_t versao, const unsigned char *resumo, struct buffer *saida)
+bool montar_estado(struct bytes tabela, const struct registros *versoes,
+                   const struct versao_aceita *aceita, struct buffer *saida)
 {
     const size_t fixo = ESTADO_CABECALHO + 4;
-    size_t posicao = arvore ? buscar(versoes, arvore) : versoes->quantidade;
-    bool substitui = arvore && contem(versoes, posicao, arvore);
-    size_t acrescenta = arvore && !substitui;
+    const size_t largura = aceita && aceita->comprovante ? VERSAO_COM_COMPROVANTE_BYTES : versoes->largura;
+    size_t posicao = aceita ? buscar(versoes, aceita->arvore) : versoes->quantidade;
+    bool substitui = aceita && contem(versoes, posicao, aceita->arvore);
+    size_t acrescenta = aceita && !substitui;
     if (versoes->quantidade > UINT32_MAX - acrescenta || tabela.tamanho > UINT32_MAX ||
         tabela.tamanho > SIZE_MAX - fixo)
         return false;
 
     size_t quantidade = versoes->quantidade + acrescenta;
-    if (quantidade > (SIZE_MAX - fixo - tabela.tamanho) / VERSAO_BYTES)
+    if (quantidade > (SIZE_MAX - fixo - tabela.tamanho) / largura)
         return false;
 
-    size_t tamanho = fixo + tabela.tamanho + quantidade * VERSAO_BYTES;
-    unsigned char *dados = malloc(tamanho);
+    size_t tamanho = fixo + tabela.tamanho + quantidade * largura;
+    unsigned char *dados = calloc(1, tamanho);
     if (dados == NULL)
         return false;
 
-    memcpy(dados, "AMES\x01", 5);
+    memcpy(dados, "AMES", 4);
+    dados[4] = largura == VERSAO_COM_COMPROVANTE_BYTES ? 2 : 1;
     gravar_u32(dados + 5, (uint32_t)tabela.tamanho);
     memcpy(dados + ESTADO_CABECALHO, tabela.dados, tabela.tamanho);
     gravar_u32(dados + ESTADO_CABECALHO + tabela.tamanho, (uint32_t)quantidade);
+
+    const unsigned char *origem = versoes->dados;
     unsigned char *destino = dados + fixo + tabela.tamanho;
-    if (posicao != 0)
-        memcpy(destino, versoes->dados, posicao * VERSAO_BYTES);
-    if (arvore) {
-        unsigned char *entrada = destino + posicao * VERSAO_BYTES;
-        gravar_u32(entrada, arvore);
-        gravar_u64(entrada + 4, versao);
-        memcpy(entrada + VERSAO_RESUMO, resumo, HASH_BYTES);
-        size_t inicio = posicao + substitui;
-        if (inicio < versoes->quantidade)
-            memcpy(entrada + VERSAO_BYTES, versoes->dados + inicio * VERSAO_BYTES,
-                   (versoes->quantidade - inicio) * VERSAO_BYTES);
+    for (size_t i = 0; i < quantidade; i++, destino += largura) {
+        if (aceita && i == posicao) {
+            gravar_u32(destino, aceita->arvore);
+            gravar_u64(destino + 4, aceita->versao);
+            memcpy(destino + VERSAO_RESUMO, aceita->resumo, HASH_BYTES);
+            if (aceita->comprovante)
+                memcpy(destino + VERSAO_COMPROVANTE, aceita->comprovante, HASH_BYTES);
+            if (substitui)
+                origem += versoes->largura;
+        } else {
+            memcpy(destino, origem, versoes->largura);
+            origem += versoes->largura;
+        }
     }
     *saida = (struct buffer){ dados, tamanho };
     return true;

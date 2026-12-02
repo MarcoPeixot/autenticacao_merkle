@@ -94,8 +94,10 @@ revogação usam ML-DSA sobre os bytes indicados, com contexto vazio.
 ```text
 tabela = AMRV || 0x01 || versão:u64 || número de componentes:u32 || entradas || assinatura
 entrada = componente:u32 || geração mínima:u64
-estado = AMES || 0x01 || tamanho da tabela:u32 || tabela aceita || número de árvores:u32 || versões
-versão de árvore = árvore:u32 || maior versão aceita:u64 || resumo do manifesto aceito
+estado = AMES || formato:u8 || tamanho da tabela:u32 || tabela aceita || número de árvores:u32 || versões
+versão de árvore no formato 1 = árvore:u32 || maior versão aceita:u64 || resumo do manifesto aceito
+versão de árvore no formato 2 = registro do formato 1 || comprovante da assinatura:32
+comprovante = SHA-256(conjunto ML-DSA:u8 || chave pública bruta || manifesto completo)
 ```
 
 A autoridade de revogação assina todos os campos da tabela que precedem a
@@ -112,10 +114,20 @@ O estado é íntegro e persistente. Sua lista de versões é ordenada por árvor
 sem duplicatas. Uma árvore ausente ainda não tem versão aceita. O resumo é o
 SHA-256 dos 98 bytes assinados do manifesto que levou a árvore à versão
 registrada. Outro manifesto com a mesma versão resulta em `ROLLBACK`. O mesmo
-manifesto com outra assinatura válida é aceito, como na tabela. O verificador
-atualiza a versão de uma árvore só depois da aceitação do módulo. A aceitação
-e a atualização usam o mesmo estado, com gravação atômica, para evitar que
-uma verificação atrasada substitua uma versão ou tabela mais recente.
+manifesto com outra assinatura válida é aceito, como na tabela.
+
+O comprovante do formato 2 inclui a assinatura ML-DSA na íntegra. Para cada
+árvore, R2 reaproveita a verificação da assinatura se esse comprovante estiver
+registrado para a chave e o conjunto da política atual. A autorização da árvore
+e a compatibilidade com o kernel são conferidas a cada módulo, assim como
+R5, R7, R3, R6 e R4. Um comprovante ausente, composto de zeros ou diferente
+exige uma verificação ML-DSA.
+
+O verificador grava a versão e o comprovante juntos após aceitar o módulo.
+Um estado do formato 1 conserva as versões e os resumos. A primeira aceitação
+com um comprovante converte o estado para o formato 2 e escreve comprovantes
+zerados para os registros ainda sem essa verificação. A atualização é atômica
+e usa o mesmo estado lido para decidir a aceitação.
 O estado guarda a tabela cuja assinatura foi conferida no provisionamento ou
 na última atualização. O protótipo pressupõe que o diretório de estado e a
 política estão sob controle do responsável pelo sistema.
@@ -130,7 +142,7 @@ o motivo. Na aceitação, persistir a atualização de R5 antes de devolver R8.
 | Regra | Verificação | Motivo da recusa |
 | --- | --- | --- |
 | R1 | Usar a raiz principal confiável e reproduzir a decisão do patch. O tamanho da prova é conferido antes do caminho. | `ENOPKG` ou `ENOKEY` |
-| R2 | Verificar a assinatura do manifesto com a chave da política, a autorização da autoridade para a árvore e a compatibilidade com o kernel. Uma árvore com mais de uma autoridade na política é ambígua. | `AUTORIDADE_NAO_AUTORIZADA`, `ASSINATURA_INVALIDA` ou `KERNEL_INCOMPATIVEL` |
+| R2 | Verificar ou reaproveitar a assinatura do manifesto com a chave da política e conferir a autorização da autoridade para a árvore e a compatibilidade com o kernel. Uma árvore com mais de uma autoridade na política é ambígua. | `AUTORIDADE_NAO_AUTORIZADA`, `ASSINATURA_INVALIDA` ou `KERNEL_INCOMPATIVEL` |
 | R3 | Recalcular a folha da árvore identificada no manifesto e exigir que o caminho termine na raiz assinada. | `ENOKEY` |
 | R4 | Exigir uma autorização para o par árvore e componente e que ela cubra todas as permissões pedidas. | `COMPONENTE_NAO_AUTORIZADO` ou `PERMISSAO_NEGADA` |
 | R5 | Recusar uma versão menor que a maior já aceita para a mesma árvore, ou igual com outros campos assinados. | `ROLLBACK` |
@@ -144,5 +156,32 @@ principal recebe a raiz confiável e representa a autoridade de identificador
 zero. Na rota complementar, raiz e autoridade ficam ausentes até o manifesto
 passar por R2. O teste diferencial usa a mesma entrada, estado inicial e
 saída esperada para as duas implementações.
+
+## Linha de base com assinatura por módulo
+
+A comparação usa a mesma rota principal e a mesma política, kernel e tabela
+de revogação para os módulos complementares. A autoridade assina uma
+declaração por módulo, com ML-DSA e contexto vazio.
+
+```text
+publicação = AMMS || 0x01 || pacote:u32 || autoridade:u32 || versão:u64 || kernel:32 || permissões:u64 || id da publicação:32
+declaração = publicação || componente:u32 || geração:u64 || SHA-256 do módulo:32 || assinatura ML-DSA
+```
+
+Os 137 bytes anteriores à assinatura são assinados. O identificador de
+pacote corresponde ao identificador de árvore na política. Todos os módulos
+de uma publicação têm os mesmos 93 bytes iniciais. A autoridade usa um
+identificador de publicação distinto quando muda o conteúdo publicado e
+incrementa a versão do pacote a cada nova publicação. Cada assinatura
+individual atesta que aquele módulo pertence à publicação identificada. A
+autoridade é responsável pelo identificador e por essa associação.
+
+O verificador autentica cada declaração sob a autoridade da política e
+confere o kernel (R2). Aplica as regras de versão ao SHA-256 dos 93 bytes da
+publicação (R5), compara o SHA-256 do módulo com o campo assinado, e aplica
+revogação (R6) e permissões (R4). O estado guarda o resumo da publicação
+após a aceitação de um módulo. As duas rotas usam estados independentes no
+experimento. R8 devolve a autoridade reconhecida após R2 e deixa a raiz
+ausente na linha de base.
 
 O modelo de ameaças está em [`docs/modelo-de-ameacas.md`](../docs/modelo-de-ameacas.md). A ligação de cada regra com as violações que ela barra, e os testes que acusam a falta dela, está em [`docs/argumento-de-seguranca.md`](../docs/argumento-de-seguranca.md).

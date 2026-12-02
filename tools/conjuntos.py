@@ -193,6 +193,17 @@ def corpo_manifesto(formato: int, arvore: Arvore) -> bytes:
     )  # fmt: skip
 
 
+def corpo_declaracao_modulo(
+    pacote: int, autoridade: int, versao: int, kernel: bytes, permissoes: int,
+    publicacao: bytes, componente: int, geracao: int, modulo: bytes,
+) -> bytes:
+    """Os 137 bytes assinados da linha de base, uma declaração por módulo."""
+    return struct.pack(
+        ">4sBIIQ32sQ32sIQ32s", b"AMMS", 1, pacote, autoridade, versao, kernel, permissoes,
+        publicacao, componente, geracao, hashlib.sha256(modulo).digest(),
+    )
+
+
 def politica(conjunto: int, chave_revogacao: bytes, autoridades: Dict[int, Tuple[bytes, Sequence[Tuple[int, int, int]]]]) -> bytes:
     """AMPO: autoridade -> (chave pública, [(árvore, componente, permissões)])."""
     out = b"AMPO" + bytes([1, conjunto]) + chave_revogacao + struct.pack(">I", len(autoridades))

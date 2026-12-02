@@ -67,7 +67,11 @@ Cada operação tem uma passada de aquecimento e depois 30 rodadas. Uma rodada c
 
 A memória é o pico de memória residente de cada processo, com as entradas carregadas. No Linux ela vem do `VmHWM` de `/proc/self/status`, porque o `ru_maxrss` sobrevive ao `exec` e traria o pico do Python que chama o medidor. No macOS vem do `ru_maxrss`. Também ficam registrados os bytes das entradas e do estado. A medida inclui o processo e a libcrypto e deve ser revista com a frente C.
 
-`verificar_complementar` confere a assinatura ML-DSA do manifesto a cada módulo. Por isso as tabelas mostram dois totais para o conjunto inteiro: com o manifesto conferido a cada módulo, como a API faz hoje, e conferido uma vez por raiz, com o caminho por módulo.
+Os dados brutos de 27/11 medem a implementação que conferia ML-DSA a cada
+módulo. A tabela inclui uma estimativa da conferência por raiz. Desde a S3,
+a operação `complementar` deste medidor usa o comprovante já registrado
+durante o provisionamento. A medição por lote abaixo inclui o custo da primeira
+verificação de cada pacote.
 
 ### Dados brutos
 
@@ -79,8 +83,33 @@ A memória é o pico de memória residente de cada processo, com as entradas car
 
 Com uma raiz só não há ML-DSA, e `ml_dsa` fica 0.
 
-## Falta
+## Comparação da S3
 
-- Refazer a rodada completa no Docker depois que o C passar nos vetores compartilhados.
-- A linha de base: uma assinatura ML-DSA por módulo.
-- Rever a medida de memória com a frente C.
+O cenário mantém 4.230 módulos sintéticos na árvore principal, a contagem
+usada no plano para o Debian 13. As duas rotas complementares recebem os
+mesmos módulos, kernel, autoridades, parâmetros ML-DSA, política e tabela de
+revogação. Uma rota recebe manifesto e provas e a outra recebe declarações
+individuais assinadas. Cada rota roda em um processo próprio.
+
+```sh
+python3 -m tools.benchmark_s3 --ml-dsa 44 --pacotes 1 --modulos-por-pacote 1,5 > piloto-s3.csv
+python3 -m tools.benchmark_s3 --variantes padrao,enderecos --pacotes 1,2,4,8,16 \
+  --modulos-por-pacote 1,2,5,10 > benchmark-s3.csv
+```
+
+O relatório tem uma linha por rodada e rota. O medidor provisiona a mesma
+tabela antes de cronometrar e faz uma passada de aquecimento. Em cada rodada,
+o lote parte de um estado em memória com versões vazias. O tempo do lote
+inclui a verificação da árvore principal, a primeira assinatura de cada pacote
+ou as assinaturas individuais e as atualizações de estado em memória. A coluna
+`complementares_us` mede o trecho após a árvore principal. Geração, assinatura
+e leitura dos arquivos ocorrem fora do cronômetro.
+
+Os bytes de autenticação complementar somam manifestos e provas na rota por
+pacote e as declarações assinadas na rota individual. O estado persistente
+é contado à parte. O pico de RSS inclui o processo, as entradas, o estado e
+a libcrypto, e aparece repetido nas linhas do mesmo processo. O CSV registra
+arquitetura, compilador, OpenSSL e sistema.
+
+Os resultados finais do artigo dependem dos vetores compartilhados de várias
+raízes. A primeira rodada de 27/11 fica registrada em `bench/dados/`.

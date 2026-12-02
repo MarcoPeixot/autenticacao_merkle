@@ -13,7 +13,7 @@ O modelo diz o que conta como ataque contra o verificador de várias raízes. Ca
 | Verificador | Decide se aceita cada módulo e devolve decisão, raiz, autoridade e motivo (R8) | Raiz principal, hash do kernel, política e estado | Não |
 | Atacante | Tenta fazer o verificador aceitar o que não devia | O que está descrito abaixo | |
 
-O estado guarda a última tabela de revogação aceita e, para cada árvore complementar, a maior versão aceita e o SHA-256 dos 98 bytes assinados do manifesto dessa versão.
+O estado guarda a última tabela de revogação aceita e, para cada árvore complementar, a maior versão aceita e o SHA-256 dos 98 bytes assinados do manifesto dessa versão. O estado também pode guardar o comprovante de uma assinatura já verificada, vinculado ao manifesto completo, ao conjunto ML-DSA e à chave pública. O reaproveitamento depende da integridade do estado (I3).
 
 ## O que é íntegro
 
