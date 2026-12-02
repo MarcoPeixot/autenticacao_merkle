@@ -134,7 +134,7 @@ struct decisao_mrauth verificar_complementar(
     struct politica_mrauth politica;
     struct estado_mrauth estado;
     if (!ler_manifesto(entrada->manifesto, &manifesto) ||
-        !ler_politica(politica_bruta, &manifesto, entrada->componente, &politica) ||
+        !ler_politica(politica_bruta, manifesto.arvore, manifesto.autoridade, entrada->componente, &politica) ||
         entrada->manifesto.tamanho != MANIFESTO_BYTES + politica.conjunto->assinatura_bytes ||
         !ler_estado(estado_bruto, politica.conjunto->assinatura_bytes, &estado))
         return decisao;
@@ -174,13 +174,61 @@ struct decisao_mrauth verificar_complementar(
     return decisao;
 }
 
+struct decisao_mrauth verificar_modulo_assinado(
+    struct bytes politica_bruta, struct bytes estado_bruto, const unsigned char *kernel,
+    struct bytes declaracao_bruta, struct bytes modulo, struct buffer *estado_novo)
+{
+    *estado_novo = (struct buffer){0};
+    struct decisao_mrauth decisao = { .motivo = MERKLE_FORMATO_INVALIDO };
+    struct declaracao_modulo declaracao;
+    struct politica_mrauth politica;
+    struct estado_mrauth estado;
+    if (!ler_declaracao_modulo(declaracao_bruta, &declaracao) ||
+        !ler_politica(politica_bruta, declaracao.pacote, declaracao.autoridade, declaracao.componente, &politica) ||
+        declaracao_bruta.tamanho != DECLARACAO_MODULO_BYTES + politica.conjunto->assinatura_bytes ||
+        !ler_estado(estado_bruto, politica.conjunto->assinatura_bytes, &estado))
+        return decisao;
+
+    decisao.motivo = autenticar(&politica, kernel, declaracao.kernel, declaracao_bruta, false);
+    if (decisao.motivo != MERKLE_OK)
+        return decisao;
+
+    decisao.autoridade = declaracao.autoridade;
+    unsigned char resumo[HASH_BYTES], hash_modulo[HASH_BYTES];
+    if (!resumir(declaracao_bruta.dados, DECLARACAO_PACOTE_BYTES, resumo)) {
+        decisao.motivo = MERKLE_ERRO_CRIPTOGRAFICO;
+        return decisao;
+    }
+    const unsigned char *aceito = buscar_registro(&estado.versoes, declaracao.pacote);
+    decisao.motivo = conferir_versao(aceito, declaracao.versao, resumo);
+    if (decisao.motivo != MERKLE_OK)
+        return decisao;
+
+    if (!resumir(modulo.dados, modulo.tamanho, hash_modulo)) {
+        decisao.motivo = MERKLE_ERRO_CRIPTOGRAFICO;
+        return decisao;
+    }
+    if (memcmp(hash_modulo, declaracao.hash_modulo, HASH_BYTES) != 0) {
+        decisao.motivo = MERKLE_ENOKEY;
+        return decisao;
+    }
+
+    decisao.motivo = conferir_politica(&politica, &estado, declaracao.componente,
+                                      declaracao.geracao, declaracao.permissoes);
+    const struct versao_aceita aceitar = { declaracao.pacote, declaracao.versao, resumo, NULL };
+    if (decisao.motivo == MERKLE_OK && (!aceito || declaracao.versao > ler_u64(aceito + 4)) &&
+        !montar_estado(estado.revogacao.bruta, &estado.versoes, &aceitar, estado_novo))
+        decisao.motivo = MERKLE_ERRO_PERSISTENCIA;
+    return decisao;
+}
+
 enum resultado_merkle iniciar_estado(
     struct bytes politica_bruta, struct bytes tabela, struct buffer *estado_novo)
 {
     *estado_novo = (struct buffer){0};
     struct politica_mrauth politica;
     struct tabela_revogacao revogacao;
-    if (!ler_politica(politica_bruta, NULL, 0, &politica) ||
+    if (!ler_politica(politica_bruta, 0, 0, 0, &politica) ||
         !ler_revogacao(tabela, politica.conjunto->assinatura_bytes, &revogacao))
         return MERKLE_FORMATO_INVALIDO;
 
@@ -199,7 +247,7 @@ enum resultado_merkle atualizar_revogacao(
     struct politica_mrauth politica;
     struct estado_mrauth estado;
     struct tabela_revogacao nova;
-    if (!ler_politica(politica_bruta, NULL, 0, &politica) ||
+    if (!ler_politica(politica_bruta, 0, 0, 0, &politica) ||
         !ler_estado(estado_bruto, politica.conjunto->assinatura_bytes, &estado) ||
         !ler_revogacao(tabela, politica.conjunto->assinatura_bytes, &nova))
         return MERKLE_FORMATO_INVALIDO;

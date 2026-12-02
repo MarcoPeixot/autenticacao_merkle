@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ref.merkle import MerkleTree
+from tools.conjuntos import corpo_declaracao_modulo
 
 CHAVE_BYTES = {44: 1312, 65: 1952, 87: 2592}
 KERNEL = hashlib.sha256(b"kernel do teste").digest()
@@ -111,7 +112,7 @@ class Cenario:
     def conferir(self, nome, motivos, args, raiz=None, autoridade=1, assinaturas=None):
         if isinstance(motivos, str):
             motivos = (motivos,)
-        identificacao = f"{raiz.hex()} {autoridade}" if raiz is not None else "- -"
+        identificacao = "- -" if raiz is None else f"{raiz.hex() or '-'} {autoridade}"
         esperado = [f"{motivo} {identificacao}" for motivo in motivos]
         resultado = subprocess.run((self.verificador, *args), capture_output=True, text=True)
         linha = resultado.stdout.strip()
@@ -264,6 +265,57 @@ def testar_reaproveitamento(executavel, pasta):
     return caso.casos
 
 
+def testar_linha_de_base(executavel, pasta):
+    caso = Cenario(pasta, executavel, 1, 44)
+    caso.gerir("iniciar", "estado da linha de base", "OK", caso.tabela(1), assinaturas=1)
+    publicacao = hashlib.sha256(b"publicacao 1").digest()
+
+    def declarar(modulo, *, pacote=7, autoridade=1, versao=1, permissoes=1, componente=COMPONENTE,
+                 geracao=2, id_publicacao=publicacao, kernel=KERNEL):
+        corpo = corpo_declaracao_modulo(pacote, autoridade, versao, kernel, permissoes, id_publicacao,
+                                       componente, geracao, modulo)
+        return caso.assinar(corpo, autoridade if autoridade in caso.chaves else 1)
+
+    def verificar(nome, motivo, declaracao, modulo, reconhecida=True, assinaturas=1):
+        args = ("modulo-assinado", caso.politica, caso.estado, KERNEL.hex(),
+                caso.arquivo(nome + ".decl", declaracao), caso.arquivo(nome + ".modulo", modulo))
+        caso.conferir(nome, motivo, args, b"" if reconhecida else None, assinaturas=assinaturas)
+
+    primeiro, segundo = MODULOS[:2]
+    declaracao1 = declarar(primeiro)
+    declaracao2 = declarar(segundo)
+    verificar("primeira assinatura por módulo", "OK", declaracao1, primeiro)
+    estado_v1 = caso.estado.read_bytes()
+    verificar("segunda assinatura por módulo", "OK", declaracao2, segundo)
+    verificar("assinatura por módulo sempre conferida", "OK", declaracao2, segundo)
+    verificar("declaração de outro módulo", "ENOKEY", declaracao1, segundo)
+    verificar("outra publicação na mesma versão", "ROLLBACK",
+              declarar(segundo, id_publicacao=bytes(32)), segundo)
+    verificar("assinatura por módulo alterada", "ASSINATURA_INVALIDA",
+              declaracao1[:-1] + bytes([declaracao1[-1] ^ 1]), primeiro, reconhecida=False)
+    verificar("declaração truncada", "FORMATO_INVALIDO", declaracao1[:-1], primeiro, reconhecida=False,
+              assinaturas=0)
+    verificar("autoridade desconhecida na assinatura por módulo", "AUTORIDADE_NAO_AUTORIZADA",
+              declarar(primeiro, autoridade=3), primeiro, reconhecida=False, assinaturas=0)
+    verificar("autoridade de outro pacote", "AUTORIDADE_NAO_AUTORIZADA",
+              declarar(primeiro, autoridade=2), primeiro, reconhecida=False)
+    verificar("kernel da declaração incompatível", "KERNEL_INCOMPATIVEL",
+              declarar(primeiro, kernel=bytes(32)), primeiro, reconhecida=False)
+    verificar("permissões da assinatura por módulo", "PERMISSAO_NEGADA",
+              declarar(primeiro, versao=2, permissoes=8), primeiro)
+    verificar("componente da assinatura por módulo", "COMPONENTE_NAO_AUTORIZADO",
+              declarar(primeiro, versao=2, componente=0), primeiro)
+    if caso.estado.read_bytes() != estado_v1:
+        raise AssertionError("declarações da mesma versão ou recusadas mudaram o estado")
+
+    verificar("versão nova na linha de base", "OK", declarar(primeiro, versao=2), primeiro)
+    verificar("rollback na linha de base", "ROLLBACK", declaracao1, primeiro)
+    caso.gerir("revogar", "revogação na linha de base", "OK", caso.tabela(2, ((COMPONENTE, 3),)), assinaturas=1)
+    verificar("geração revogada na linha de base", "REVOGADO", declarar(primeiro, versao=2), primeiro)
+    verificar("geração permitida na linha de base", "OK", declarar(primeiro, versao=2, geracao=3), primeiro)
+    return caso.casos
+
+
 def main(padrao, enderecos, instrumentado):
     total = 0
     for verificador, formato, conjunto in ((padrao, 1, 44), (enderecos, 2, 44), (padrao, 1, 65), (padrao, 1, 87)):
@@ -273,6 +325,9 @@ def main(padrao, enderecos, instrumentado):
     with tempfile.TemporaryDirectory() as pasta:
         total_reaproveitamento = testar_reaproveitamento(instrumentado, Path(pasta))
     print(f"{total_reaproveitamento} checagens com contagem de verificações ML-DSA.")
+    with tempfile.TemporaryDirectory() as pasta:
+        total_assinadas = testar_linha_de_base(instrumentado, Path(pasta))
+    print(f"{total_assinadas} checagens da linha de base com assinatura por módulo.")
 
 
 if __name__ == "__main__":

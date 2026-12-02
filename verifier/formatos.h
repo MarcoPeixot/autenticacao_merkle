@@ -8,6 +8,8 @@
 /* Um registro de versão de AMES 2 acrescenta o comprovante da assinatura. */
 enum {
     MANIFESTO_BYTES = 98,
+    DECLARACAO_PACOTE_BYTES = 93,
+    DECLARACAO_MODULO_BYTES = DECLARACAO_PACOTE_BYTES + 4 + 8 + HASH_BYTES,
     GERACAO_BYTES = 12,
     VERSAO_RESUMO = 12,
     VERSAO_BYTES = VERSAO_RESUMO + HASH_BYTES,
@@ -30,6 +32,17 @@ struct manifesto {
     uint32_t numero_folhas;
     struct raiz_merkle raiz;
     uint64_t permissoes;
+};
+
+struct declaracao_modulo {
+    uint32_t pacote;
+    uint32_t autoridade;
+    uint64_t versao;
+    const unsigned char *kernel;
+    uint64_t permissoes;
+    uint32_t componente;
+    uint64_t geracao;
+    const unsigned char *hash_modulo;
 };
 
 struct politica_mrauth {
@@ -66,7 +79,8 @@ struct estado_mrauth {
 };
 
 bool ler_manifesto(struct bytes bruto, struct manifesto *saida);
-bool ler_politica(struct bytes bruto, const struct manifesto *manifesto, uint32_t componente,
+bool ler_declaracao_modulo(struct bytes bruto, struct declaracao_modulo *saida);
+bool ler_politica(struct bytes bruto, uint32_t arvore, uint32_t autoridade, uint32_t componente,
                   struct politica_mrauth *saida);
 bool ler_revogacao(struct bytes bruto, size_t assinatura_bytes, struct tabela_revogacao *saida);
 bool ler_estado(struct bytes bruto, size_t assinatura_bytes, struct estado_mrauth *saida);

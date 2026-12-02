@@ -88,3 +88,16 @@ anteriores e guarda o primeiro comprovante após uma nova aceitação.
 chamadas reais à verificação ML-DSA. O cenário tem dois módulos distintos com
 o mesmo manifesto e exercita a troca da assinatura, da chave e da política,
 a revogação e a primeira aceitação sobre um estado anterior.
+
+
+## Linha de base por módulo
+
+```sh
+verifier/build/verificar modulo-assinado politica.bin estado-assinado.bin "$kernel_hex" declaracao.bin modulo.ko
+```
+
+A declaração assinada carrega o identificador do pacote e da publicação, a
+autoridade, o componente, a geração, a versão, o kernel, as permissões e o
+SHA-256 do módulo. Use `iniciar` para provisionar um estado próprio para
+essa rota. A saída usa `-` no campo da raiz e exibe a autoridade assim que R2
+passa. A mesma função de verificação ML-DSA é executada para cada módulo.

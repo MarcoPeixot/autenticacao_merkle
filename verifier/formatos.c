@@ -49,8 +49,25 @@ bool ler_manifesto(struct bytes bruto, struct manifesto *saida)
     return saida->arvore != 0 && saida->autoridade != 0 && saida->versao != 0;
 }
 
+bool ler_declaracao_modulo(struct bytes bruto, struct declaracao_modulo *saida)
+{
+    if (bruto.tamanho < DECLARACAO_MODULO_BYTES || !cabecalho(bruto, "AMMS", 1))
+        return false;
+
+    const unsigned char *dados = bruto.dados;
+    saida->pacote = ler_u32(dados + 5);
+    saida->autoridade = ler_u32(dados + 9);
+    saida->versao = ler_u64(dados + 13);
+    saida->kernel = dados + 21;
+    saida->permissoes = ler_u64(dados + 53);
+    saida->componente = ler_u32(dados + DECLARACAO_PACOTE_BYTES);
+    saida->geracao = ler_u64(dados + DECLARACAO_PACOTE_BYTES + 4);
+    saida->hash_modulo = dados + DECLARACAO_PACOTE_BYTES + 12;
+    return saida->pacote != 0 && saida->autoridade != 0 && saida->versao != 0;
+}
+
 static bool ler_autorizacoes(struct bytes *resto, uint32_t quantidade, uint32_t autoridade,
-                             const struct manifesto *manifesto, uint32_t componente,
+                             uint32_t arvore_pedida, uint32_t autoridade_pedida, uint32_t componente,
                              struct politica_mrauth *saida)
 {
     if (quantidade > resto->tamanho / AUTORIZACAO_BYTES)
@@ -67,8 +84,8 @@ static bool ler_autorizacoes(struct bytes *resto, uint32_t quantidade, uint32_t 
         arvore_anterior = arvore;
         componente_anterior = atual;
 
-        if (manifesto && arvore == manifesto->arvore) {
-            if (autoridade == manifesto->autoridade) {
+        if (arvore == arvore_pedida) {
+            if (autoridade == autoridade_pedida) {
                 saida->autoriza_arvore = true;
                 if (atual == componente)
                     saida->autorizacao = entrada;
@@ -80,7 +97,7 @@ static bool ler_autorizacoes(struct bytes *resto, uint32_t quantidade, uint32_t 
     return true;
 }
 
-bool ler_politica(struct bytes bruto, const struct manifesto *manifesto, uint32_t componente,
+bool ler_politica(struct bytes bruto, uint32_t arvore, uint32_t autoridade_pedida, uint32_t componente,
                   struct politica_mrauth *saida)
 {
     if (bruto.tamanho < 6 || !cabecalho(bruto, "AMPO", 1))
@@ -112,10 +129,10 @@ bool ler_politica(struct bytes bruto, const struct manifesto *manifesto, uint32_
         if (autoridade <= anterior)
             return false;
         anterior = autoridade;
-        if (manifesto && autoridade == manifesto->autoridade)
+        if (autoridade == autoridade_pedida)
             saida->chave_autoridade = entrada + 4;
         if (!ler_autorizacoes(&bruto, ler_u32(entrada + 4 + chave_bytes), autoridade,
-                              manifesto, componente, saida))
+                              arvore, autoridade_pedida, componente, saida))
             return false;
     }
     return bruto.tamanho == 0;

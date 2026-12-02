@@ -157,4 +157,31 @@ zero. Na rota complementar, raiz e autoridade ficam ausentes até o manifesto
 passar por R2. O teste diferencial usa a mesma entrada, estado inicial e
 saída esperada para as duas implementações.
 
+## Linha de base com assinatura por módulo
+
+A comparação usa a mesma rota principal e a mesma política, kernel e tabela
+de revogação para os módulos complementares. A autoridade assina uma
+declaração por módulo, com ML-DSA e contexto vazio.
+
+```text
+publicação = AMMS || 0x01 || pacote:u32 || autoridade:u32 || versão:u64 || kernel:32 || permissões:u64 || id da publicação:32
+declaração = publicação || componente:u32 || geração:u64 || SHA-256 do módulo:32 || assinatura ML-DSA
+```
+
+Os 137 bytes anteriores à assinatura são assinados. O identificador de
+pacote corresponde ao identificador de árvore na política. Todos os módulos
+de uma publicação têm os mesmos 93 bytes iniciais. A autoridade usa um
+identificador de publicação distinto quando muda o conteúdo publicado e
+incrementa a versão do pacote a cada nova publicação. Cada assinatura
+individual atesta que aquele módulo pertence à publicação identificada. A
+autoridade é responsável pelo identificador e por essa associação.
+
+O verificador autentica cada declaração sob a autoridade da política e
+confere o kernel (R2). Aplica as regras de versão ao SHA-256 dos 93 bytes da
+publicação (R5), compara o SHA-256 do módulo com o campo assinado, e aplica
+revogação (R6) e permissões (R4). O estado guarda o resumo da publicação
+após a aceitação de um módulo. As duas rotas usam estados independentes no
+experimento. R8 devolve a autoridade reconhecida após R2 e deixa a raiz
+ausente na linha de base.
+
 O modelo de ameaças está em [`docs/modelo-de-ameacas.md`](../docs/modelo-de-ameacas.md). A ligação de cada regra com as violações que ela barra, e os testes que acusam a falta dela, está em [`docs/argumento-de-seguranca.md`](../docs/argumento-de-seguranca.md).
