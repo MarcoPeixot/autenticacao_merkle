@@ -75,3 +75,16 @@ do estado, persistir a atualização antes de usar a aceitação e liberar
 O alvo `make -C verifier enderecos` gera `verifier/build/verificar-enderecos`
 com os endereços em cada hash interno complementar. Use manifestos de
 formato `2` e um estado separado para medir essa variante.
+
+
+A primeira aceitação de um módulo registra no estado o comprovante do
+manifesto completo e da chave que verificou a assinatura. Os próximos módulos
+do mesmo pacote reaproveitam a verificação ML-DSA enquanto o comprovante
+corresponder ao manifesto e à chave atuais. As checagens de política, kernel,
+versão, prova e revogação são aplicadas a cada módulo. O leitor aceita estados
+anteriores e guarda o primeiro comprovante após uma nova aceitação.
+
+`make -C verifier test` usa também uma compilação instrumentada para contar as
+chamadas reais à verificação ML-DSA. O cenário tem dois módulos distintos com
+o mesmo manifesto e exercita a troca da assinatura, da chave e da política,
+a revogação e a primeira aceitação sobre um estado anterior.

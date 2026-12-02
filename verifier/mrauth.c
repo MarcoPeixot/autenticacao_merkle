@@ -28,27 +28,51 @@ static enum resultado_merkle verificar_assinatura(const struct conjunto_ml_dsa *
     return verificou == 0 ? MERKLE_ASSINATURA_INVALIDA : MERKLE_ERRO_CRIPTOGRAFICO;
 }
 
-static enum resultado_merkle autenticar_manifesto(const struct politica_mrauth *politica,
-                                                  const struct manifesto *manifesto,
-                                                  const struct entrada_mrauth *entrada)
+static enum resultado_merkle autenticar(const struct politica_mrauth *politica,
+                                         const unsigned char *kernel, const unsigned char *kernel_assinado,
+                                         struct bytes objeto, bool assinatura_conferida)
 {
     if (politica->chave_autoridade == NULL)
         return MERKLE_AUTORIDADE_NAO_AUTORIZADA;
 
-    enum resultado_merkle motivo = verificar_assinatura(politica->conjunto, politica->chave_autoridade,
-                                                        entrada->manifesto);
-    if (motivo != MERKLE_OK)
-        return motivo;
+    if (!assinatura_conferida) {
+        enum resultado_merkle motivo = verificar_assinatura(politica->conjunto, politica->chave_autoridade, objeto);
+        if (motivo != MERKLE_OK)
+            return motivo;
+    }
     if (!politica->autoriza_arvore || politica->arvore_ambigua)
         return MERKLE_AUTORIDADE_NAO_AUTORIZADA;
-    if (memcmp(entrada->kernel, manifesto->kernel, HASH_BYTES) != 0)
+    if (memcmp(kernel, kernel_assinado, HASH_BYTES) != 0)
         return MERKLE_KERNEL_INCOMPATIVEL;
     return MERKLE_OK;
 }
 
-static bool resumir_manifesto(struct bytes manifesto, unsigned char resumo[HASH_BYTES])
+static bool resumir(const unsigned char *dados, size_t tamanho, unsigned char resumo[HASH_BYTES])
 {
-    return EVP_Digest(manifesto.dados, MANIFESTO_BYTES, resumo, NULL, EVP_sha256(), NULL) == 1;
+    return EVP_Digest(dados, tamanho, resumo, NULL, EVP_sha256(), NULL) == 1;
+}
+
+static bool comprovante_manifesto(const struct politica_mrauth *politica, struct bytes manifesto,
+                                  unsigned char comprovante[HASH_BYTES])
+{
+    const struct conjunto_ml_dsa *conjunto = politica->conjunto;
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    bool ok = ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) == 1 &&
+        EVP_DigestUpdate(ctx, &conjunto->id, 1) == 1 &&
+        EVP_DigestUpdate(ctx, politica->chave_autoridade, conjunto->chave_bytes) == 1 &&
+        EVP_DigestUpdate(ctx, manifesto.dados, manifesto.tamanho) == 1 &&
+        EVP_DigestFinal_ex(ctx, comprovante, NULL) == 1;
+    EVP_MD_CTX_free(ctx);
+    return ok;
+}
+
+static bool assinatura_em_estado(const struct registros *versoes, const unsigned char *aceito,
+                                 const unsigned char comprovante[HASH_BYTES])
+{
+    static const unsigned char vazio[HASH_BYTES] = {0};
+    return aceito && versoes->largura == VERSAO_COM_COMPROVANTE_BYTES &&
+        memcmp(comprovante, vazio, HASH_BYTES) != 0 &&
+        memcmp(comprovante, aceito + VERSAO_COMPROVANTE, HASH_BYTES) == 0;
 }
 
 static uint32_t profundidade(uint32_t folhas)
@@ -62,43 +86,42 @@ static uint32_t profundidade(uint32_t folhas)
     return niveis;
 }
 
-static enum resultado_merkle conferir_modulo(const struct politica_mrauth *politica,
-                                             const struct estado_mrauth *estado,
-                                             const struct manifesto *manifesto,
-                                             const struct entrada_mrauth *entrada,
-                                             struct buffer *estado_novo)
+static enum resultado_merkle conferir_versao(const unsigned char *aceito, uint64_t versao,
+                                              const unsigned char resumo[HASH_BYTES])
 {
-    const unsigned char *aceito = buscar_registro(&estado->versoes, manifesto->arvore);
-    const uint64_t versao_anterior = aceito ? ler_u64(aceito + 4) : 0;
-    unsigned char resumo[HASH_BYTES];
-    if (!resumir_manifesto(entrada->manifesto, resumo))
-        return MERKLE_ERRO_CRIPTOGRAFICO;
-    if (manifesto->versao < versao_anterior)
-        return MERKLE_ROLLBACK;
-    if (aceito && manifesto->versao == versao_anterior &&
-        memcmp(resumo, aceito + VERSAO_RESUMO, HASH_BYTES) != 0)
-        return MERKLE_ROLLBACK;
+    if (aceito) {
+        uint64_t versao_anterior = ler_u64(aceito + 4);
+        if (versao < versao_anterior)
+            return MERKLE_ROLLBACK;
+        if (versao == versao_anterior && memcmp(resumo, aceito + VERSAO_RESUMO, HASH_BYTES) != 0)
+            return MERKLE_ROLLBACK;
+    }
+    return MERKLE_OK;
+}
+
+static enum resultado_merkle conferir_politica(const struct politica_mrauth *politica,
+                                               const struct estado_mrauth *estado,
+                                               uint32_t componente, uint64_t geracao, uint64_t permissoes)
+{
+    if (geracao < valor_registro(&estado->revogacao.geracoes, componente))
+        return MERKLE_REVOGADO;
+    if (politica->autorizacao == NULL)
+        return MERKLE_COMPONENTE_NAO_AUTORIZADO;
+    if ((permissoes & ~ler_u64(politica->autorizacao + 8)) != 0)
+        return MERKLE_PERMISSAO_NEGADA;
+    return MERKLE_OK;
+}
+
+static enum resultado_merkle conferir_caminho(const struct manifesto *manifesto,
+                                              const struct entrada_mrauth *entrada)
+{
     if (manifesto->numero_folhas == 0 || manifesto->raiz.niveis != profundidade(manifesto->numero_folhas))
         return MERKLE_FORMATO_INVALIDO;
 
     const struct folha_complementar folha = {
         manifesto->arvore, manifesto->numero_folhas, entrada->componente, entrada->geracao,
     };
-    enum resultado_merkle motivo = verificar_prova_complementar(&manifesto->raiz, &folha,
-                                                                entrada->modulo, entrada->prova);
-    if (motivo != MERKLE_OK)
-        return motivo;
-    if (entrada->geracao < valor_registro(&estado->revogacao.geracoes, entrada->componente))
-        return MERKLE_REVOGADO;
-    if (politica->autorizacao == NULL)
-        return MERKLE_COMPONENTE_NAO_AUTORIZADO;
-    if ((manifesto->permissoes & ~ler_u64(politica->autorizacao + 8)) != 0)
-        return MERKLE_PERMISSAO_NEGADA;
-    if (manifesto->versao > versao_anterior &&
-        !montar_estado(estado->revogacao.bruta, &estado->versoes, manifesto->arvore,
-                       manifesto->versao, resumo, estado_novo))
-        return MERKLE_ERRO_PERSISTENCIA;
-    return MERKLE_OK;
+    return verificar_prova_complementar(&manifesto->raiz, &folha, entrada->modulo, entrada->prova);
 }
 
 struct decisao_mrauth verificar_complementar(
@@ -116,13 +139,38 @@ struct decisao_mrauth verificar_complementar(
         !ler_estado(estado_bruto, politica.conjunto->assinatura_bytes, &estado))
         return decisao;
 
-    decisao.motivo = autenticar_manifesto(&politica, &manifesto, entrada);
+    const unsigned char *aceito = buscar_registro(&estado.versoes, manifesto.arvore);
+    unsigned char comprovante[HASH_BYTES];
+    if (politica.chave_autoridade == NULL) {
+        decisao.motivo = MERKLE_AUTORIDADE_NAO_AUTORIZADA;
+        return decisao;
+    }
+    if (!comprovante_manifesto(&politica, entrada->manifesto, comprovante)) {
+        decisao.motivo = MERKLE_ERRO_CRIPTOGRAFICO;
+        return decisao;
+    }
+    bool conferida = assinatura_em_estado(&estado.versoes, aceito, comprovante);
+    decisao.motivo = autenticar(&politica, entrada->kernel, manifesto.kernel, entrada->manifesto, conferida);
     if (decisao.motivo != MERKLE_OK)
         return decisao;
 
     decisao.autoridade = manifesto.autoridade;
     decisao.raiz = manifesto.raiz;
-    decisao.motivo = conferir_modulo(&politica, &estado, &manifesto, entrada, estado_novo);
+    unsigned char resumo[HASH_BYTES];
+    if (!resumir(entrada->manifesto.dados, MANIFESTO_BYTES, resumo)) {
+        decisao.motivo = MERKLE_ERRO_CRIPTOGRAFICO;
+        return decisao;
+    }
+    decisao.motivo = conferir_versao(aceito, manifesto.versao, resumo);
+    if (decisao.motivo == MERKLE_OK)
+        decisao.motivo = conferir_caminho(&manifesto, entrada);
+    if (decisao.motivo == MERKLE_OK)
+        decisao.motivo = conferir_politica(&politica, &estado, entrada->componente,
+                                          entrada->geracao, manifesto.permissoes);
+    const struct versao_aceita aceitar = { manifesto.arvore, manifesto.versao, resumo, comprovante };
+    if (decisao.motivo == MERKLE_OK && !conferida &&
+        !montar_estado(estado.revogacao.bruta, &estado.versoes, &aceitar, estado_novo))
+        decisao.motivo = MERKLE_ERRO_PERSISTENCIA;
     return decisao;
 }
 
@@ -140,7 +188,7 @@ enum resultado_merkle iniciar_estado(
     if (motivo != MERKLE_OK)
         return motivo;
     const struct registros vazio = { .largura = VERSAO_BYTES };
-    return montar_estado(tabela, &vazio, 0, 0, NULL, estado_novo) ? MERKLE_OK : MERKLE_ERRO_PERSISTENCIA;
+    return montar_estado(tabela, &vazio, NULL, estado_novo) ? MERKLE_OK : MERKLE_ERRO_PERSISTENCIA;
 }
 
 enum resultado_merkle atualizar_revogacao(
@@ -176,5 +224,5 @@ enum resultado_merkle atualizar_revogacao(
         if (valor_registro(&nova.geracoes, ler_u32(registro)) < ler_u64(registro + 4))
             return MERKLE_REVOGACAO_REGRESSIVA;
     }
-    return montar_estado(tabela, &estado.versoes, 0, 0, NULL, estado_novo) ? MERKLE_OK : MERKLE_ERRO_PERSISTENCIA;
+    return montar_estado(tabela, &estado.versoes, NULL, estado_novo) ? MERKLE_OK : MERKLE_ERRO_PERSISTENCIA;
 }
