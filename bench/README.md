@@ -7,10 +7,10 @@ Benchmark do verificador em C, conjuntos de teste e dados brutos. É a pasta da 
 | `tamanhos-de-prova.csv` | Bytes de prova por módulo nas 12 configurações | `python3 -m tools.tamanhos_de_prova --gravar` |
 | `conjuntos.csv` | Bytes de provas, manifestos, política, revogação e estado, por variante, configuração e conjunto ML-DSA, com um resumo das raízes | `python3 -m tools.conjuntos --gravar` |
 | `medir.c` | Medidor ligado ao verificador de `verifier/` | (código) |
-| `dados/` | Dados brutos do benchmark de tempo e memória | `python3 -m tools.benchmark --gravar` |
+| `dados/` | Dados brutos da grade da S2, em `dados/`, e da comparação da S3, em `dados/s3/` | `tools.benchmark --gravar` e `tools.benchmark_s3` |
 | `conjuntos/`, `build/` | Entradas geradas e executáveis, fora do git | `tools.conjuntos --arquivos`, `tools.benchmark --local` |
 
-Os dois CSV de tamanhos são determinísticos e entram no `reproduzir.py`. A pasta `dados/` tem a primeira rodada completa, feita no Docker em 27/11/2026, e as tabelas dela estão em `docs/benchmark.md`. Os números são preliminares. A condição que faltava, o verificador em C passar nos vetores compartilhados de várias raízes (`vectors/varias-raizes.json`), foi cumprida em 04/12/2026. Falta refazer a rodada com o verificador atual.
+Os dois CSV de tamanhos são determinísticos e entram no `reproduzir.py`. A pasta `dados/` tem a primeira rodada completa, feita no Docker em 27/11/2026, e as tabelas dela estão em `docs/benchmark.md`. Esta grade é do desenho da S2, substituído pela comparação da S3 (abaixo). O verificador em C já passa nos vetores compartilhados de várias raízes (`vectors/varias-raizes.json`), o que foi cumprido em 04/12/2026.
 
 ## Conjuntos de teste
 
@@ -156,20 +156,7 @@ rota por padrão. O CSV registra a origem dos módulos, o SHA-256 da imagem e
 o volume de binários por grupo. As métricas de autenticação continuam
 separadas dos bytes dos módulos e do estado.
 
-Na rodada local de 02/12/2026, o medidor rodou em Debian 13 aarch64 com
-ML-DSA-44 e a variante padrão. A tabela usa a mediana das 30 rodadas por
-rota e apenas o tempo do trecho complementar.
-
-| Pacotes | Autenticação por pacote | Assinatura por módulo | Tempo por pacote | Tempo por módulo |
-| --- | ---: | ---: | ---: | ---: |
-| IPU6 | 4.366 bytes | 35.798 bytes | 0,71 ms | 2,17 ms |
-| NVIDIA e ZFS | 5.608 bytes | 17.899 bytes | 21,82 ms | 22,54 ms |
-| IPU6, NVIDIA e ZFS | 9.974 bytes | 53.697 bytes | 22,48 ms | 24,53 ms |
-
-IPU6 soma cerca de 0,81 MB de módulos descompactados. NVIDIA e ZFS somam
-36,45 MB, que as duas rotas precisam hashear. A economia de metadados
-persistiu e a diferença de tempo foi proporcionalmente menor nessa carga.
-No tempo do lote completo, a árvore principal é a maior parcela.
+Na rodada local de 02/12/2026, o medidor rodou em Debian 13 aarch64. As tabelas e os gráficos saem só dos dados brutos, com `python3 -m tools.tabelas_s3 --gravar`, e estão em [`docs/benchmark-s3.md`](../docs/benchmark-s3.md). Em ML-DSA-44, o pacote do IPU6 (14 módulos) autentica com 4.366 bytes contra 35.798 da assinatura por módulo, e o trecho complementar leva 0,71 ms contra 2,17 ms. Com NVIDIA e ZFS, que somam 36,45 MB de binários, o tempo fica quase igual (21,8 ms contra 22,5 ms), porque as duas rotas precisam calcular o SHA-256 dos mesmos bytes. No tempo do lote completo, a árvore principal é a maior parcela.
 
 Os resultados finais do artigo dependem de uma rodada com o verificador
 atual, que já passa nos vetores compartilhados de várias raízes. A primeira

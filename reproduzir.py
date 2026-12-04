@@ -1,5 +1,5 @@
 """Roda tudo de uma vez: testes, teste de mutação, os dois experimentos,
-tabela de tamanhos, vetores de teste e conjuntos de teste.
+tabela de tamanhos, vetores de teste, conjuntos de teste e tabelas da S3.
 
     python3 reproduzir.py
 
@@ -24,6 +24,7 @@ PASSOS = [
     ("vetores de várias raízes", ["-m", "tools.gerar_vetores_varias_raizes", "--gravar"]),
     ("ataques às variantes", ["-m", "tools.variantes_varias_raizes", "--gravar"]),
     ("conjuntos de teste", ["-m", "tools.conjuntos", "--gravar"]),
+    ("tabelas da S3", ["-m", "tools.tabelas_s3", "--gravar"]),
 ]
 
 

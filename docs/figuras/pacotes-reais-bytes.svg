@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" width="680" height="400" role="img" aria-label="Pacotes reais do Ubuntu: bytes de autenticação. ML-DSA-44, variante padrão">
+<style>svg{--sf:#fff;--t1:#191919;--t2:#666;--gr:#e4e4e4;--c1:#257de0;--c2:#f47230}@media (prefers-color-scheme:dark){svg{--sf:#191919;--t1:#efefef;--t2:#9c9c9c;--gr:#333;--c1:#338ced;--c2:#e76624}}text{font:12px system-ui,-apple-system,Segoe UI,sans-serif;fill:var(--t2)}.t{font-size:15px;font-weight:600;fill:var(--t1)}.s{fill:var(--t2)}.v{fill:var(--t1)}</style>
+<title>Pacotes reais do Ubuntu: bytes de autenticação</title>
+<rect width="680" height="400" fill="var(--sf)"/>
+<text class="t" x="24" y="28">Pacotes reais do Ubuntu: bytes de autenticação</text>
+<text class="s" x="24" y="48">ML-DSA-44, variante padrão</text>
+<line x1="24" y1="74" x2="46" y2="74" style="stroke:var(--c1)" stroke-width="2"/>
+<text class="v" x="52" y="78">Por pacote</text>
+<line x1="324" y1="74" x2="346" y2="74" style="stroke:var(--c2)" stroke-width="2"/>
+<text class="v" x="352" y="78">Por módulo</text>
+<line x1="72.0" y1="360.0" x2="656.0" y2="360.0" style="stroke:var(--gr)" stroke-width="1.5"/>
+<text x="64.0" y="364.0" text-anchor="end">0</text>
+<line x1="72.0" y1="321.7" x2="656.0" y2="321.7" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="325.7" text-anchor="end">10.000</text>
+<line x1="72.0" y1="283.3" x2="656.0" y2="283.3" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="287.3" text-anchor="end">20.000</text>
+<line x1="72.0" y1="245.0" x2="656.0" y2="245.0" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="249.0" text-anchor="end">30.000</text>
+<line x1="72.0" y1="206.7" x2="656.0" y2="206.7" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="210.7" text-anchor="end">40.000</text>
+<line x1="72.0" y1="168.3" x2="656.0" y2="168.3" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="172.3" text-anchor="end">50.000</text>
+<line x1="72.0" y1="130.0" x2="656.0" y2="130.0" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="134.0" text-anchor="end">60.000</text>
+<text x="169.3" y="380.0" text-anchor="middle">IPU6</text>
+<path d="M111.3,360.0V347.3Q111.3,343.3 115.3,343.3H163.3Q167.3,343.3 167.3,347.3V360.0Z" style="fill:var(--c1)"><title>Por pacote, IPU6: 4.366 bytes</title></path>
+<text class="v" x="139.3" y="337.3" text-anchor="middle">4.366</text>
+<path d="M169.3,360.0V226.8Q169.3,222.8 173.3,222.8H221.3Q225.3,222.8 225.3,226.8V360.0Z" style="fill:var(--c2)"><title>Por módulo, IPU6: 35.798 bytes</title></path>
+<text class="v" x="197.3" y="216.8" text-anchor="middle">35.798</text>
+<text x="364.0" y="380.0" text-anchor="middle">NVIDIA e ZFS</text>
+<path d="M306.0,360.0V342.5Q306.0,338.5 310.0,338.5H358.0Q362.0,338.5 362.0,342.5V360.0Z" style="fill:var(--c1)"><title>Por pacote, NVIDIA e ZFS: 5.608 bytes</title></path>
+<text class="v" x="334.0" y="332.5" text-anchor="middle">5.608</text>
+<path d="M364.0,360.0V295.4Q364.0,291.4 368.0,291.4H416.0Q420.0,291.4 420.0,295.4V360.0Z" style="fill:var(--c2)"><title>Por módulo, NVIDIA e ZFS: 17.899 bytes</title></path>
+<text class="v" x="392.0" y="285.4" text-anchor="middle">17.899</text>
+<text x="558.7" y="380.0" text-anchor="middle">IPU6, NVIDIA e ZFS</text>
+<path d="M500.7,360.0V325.8Q500.7,321.8 504.7,321.8H552.7Q556.7,321.8 556.7,325.8V360.0Z" style="fill:var(--c1)"><title>Por pacote, IPU6, NVIDIA e ZFS: 9.974 bytes</title></path>
+<text class="v" x="528.7" y="315.8" text-anchor="middle">9.974</text>
+<path d="M558.7,360.0V158.2Q558.7,154.2 562.7,154.2H610.7Q614.7,154.2 614.7,158.2V360.0Z" style="fill:var(--c2)"><title>Por módulo, IPU6, NVIDIA e ZFS: 53.697 bytes</title></path>
+<text class="v" x="586.7" y="148.2" text-anchor="middle">53.697</text>
+</svg>
