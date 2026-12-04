@@ -10,7 +10,7 @@ Benchmark do verificador em C, conjuntos de teste e dados brutos. É a pasta da 
 | `dados/` | Dados brutos do benchmark de tempo e memória | `python3 -m tools.benchmark --gravar` |
 | `conjuntos/`, `build/` | Entradas geradas e executáveis, fora do git | `tools.conjuntos --arquivos`, `tools.benchmark --local` |
 
-Os dois CSV de tamanhos são determinísticos e entram no `reproduzir.py`. A pasta `dados/` tem a primeira rodada completa, feita no Docker em 27/11/2026, e as tabelas dela estão em `docs/benchmark.md`. Os números são preliminares: as medições só valem de vez quando o verificador em C passar nos vetores compartilhados de várias raízes, que dependem do modelo Python da frente B (marco do meio da S3).
+Os dois CSV de tamanhos são determinísticos e entram no `reproduzir.py`. A pasta `dados/` tem a primeira rodada completa, feita no Docker em 27/11/2026, e as tabelas dela estão em `docs/benchmark.md`. Os números são preliminares. A condição que faltava, o verificador em C passar nos vetores compartilhados de várias raízes (`vectors/varias-raizes.json`), foi cumprida em 04/12/2026. Falta refazer a rodada com o verificador atual.
 
 ## Conjuntos de teste
 
@@ -171,5 +171,6 @@ IPU6 soma cerca de 0,81 MB de módulos descompactados. NVIDIA e ZFS somam
 persistiu e a diferença de tempo foi proporcionalmente menor nessa carga.
 No tempo do lote completo, a árvore principal é a maior parcela.
 
-Os resultados finais do artigo dependem dos vetores compartilhados de várias
-raízes. A primeira rodada de 27/11 fica registrada em `bench/dados/`.
+Os resultados finais do artigo dependem de uma rodada com o verificador
+atual, que já passa nos vetores compartilhados de várias raízes. A primeira
+rodada de 27/11 fica registrada em `bench/dados/`.

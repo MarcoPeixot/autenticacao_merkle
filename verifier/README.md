@@ -19,8 +19,10 @@ make -C verifier test
 O comando compara cada decisão de raiz única com o Python e com a resposta
 esperada em `vectors/raiz-unica.json`, nas duas compilações. Em seguida roda
 os casos de integração de múltiplas raízes, que usam provas calculadas em
-Python e assinaturas ML-DSA dos três conjuntos. No Debian 13, rode os mesmos
-casos com sanitizadores.
+Python e assinaturas ML-DSA dos três conjuntos. Por fim, roda os 110 passos de
+`vectors/varias-raizes.json` no C e no modelo em Python: a linha impressa, o
+arquivo de estado e o número de verificações ML-DSA têm de coincidir. No
+Debian 13, rode os mesmos casos com sanitizadores.
 
 ```sh
 make -C verifier BUILD_DIR=build/sanitizado \

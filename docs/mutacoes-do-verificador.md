@@ -4,13 +4,15 @@ Gerado por `python3 -m tools.mutar_verificador --gravar` (precisa de Docker). Ca
 
 A coluna "Sem a checagem" diz se o ataque do caso que mudou passa (o verificador aceita) ou se outra regra ainda o recusa, com o motivo que aparece na coluna da direita.
 
-21 de 22 mutações acusadas. Sem a checagem, o ataque passa em 16 e outra regra ainda recusa em 5.
+23 de 24 mutações acusadas. Sem a checagem, o ataque passa em 18 e outra regra ainda recusa em 5.
 
 | Regra | Violação | Checagem retirada | Sem a checagem | Primeiro caso que mudou |
 | --- | --- | --- | --- | --- |
 | R1, R3 | V1 | raiz não comparada no fim do caminho | o ataque passa | vetor `n1-modulo-alterado`: esperado ENOKEY, veio OK |
 | R1, R7 | V1 | tamanho da prova não conferido com a profundidade | outra regra recusa | vetor `n1-prova-truncada`: esperado ENOPKG, veio ENOKEY |
 | R2 | V1 | assinatura do manifesto não conferida | o ataque passa | `assinatura alterada`: esperado ASSINATURA_INVALIDA, veio OK |
+| R2 | V1 | comprovante não inclui a assinatura do manifesto | o ataque passa | `assinatura alterada`: esperado ASSINATURA_INVALIDA, veio OK |
+| R2 | V1 | comprovante não inclui a chave pública | o ataque passa | `chave trocada com estado aquecido`: esperado ASSINATURA_INVALIDA, veio OK |
 | R2 | V1 | autorização da autoridade para a árvore não conferida | outra regra recusa | `arvore fora da politica`: esperado AUTORIDADE_NAO_AUTORIZADA, veio COMPONENTE_NAO_AUTORIZADO |
 | R2 | V1 | árvore com duas autoridades aceita | o ataque passa | `arvore com duas autoridades`: esperado AUTORIDADE_NAO_AUTORIZADA, veio OK |
 | R2 | V1 | manifesto complementar com árvore 0, a da imagem, aceito na leitura | outra regra recusa | `manifesto da arvore principal`: esperado FORMATO_INVALIDO, veio AUTORIDADE_NAO_AUTORIZADA |

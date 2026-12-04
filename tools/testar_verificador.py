@@ -3,8 +3,8 @@
 Roda ``make -C verifier test`` duas vezes: na compilação normal e com
 AddressSanitizer e UBSan, com aviso do compilador tratado como erro. Cada
 rodada compila as duas variantes (padrão e com endereços), compara a raiz
-única com o Python nos 100 vetores e roda os casos de múltiplas raízes nos três
-conjuntos ML-DSA.
+única com o Python nos 100 vetores, roda os casos de múltiplas raízes nos três
+conjuntos ML-DSA e compara o C com o Python nos vetores de várias raízes.
 
 O verificador precisa do OpenSSL 3.5 ou mais novo, que o macOS não tem. O
 repositório entra no container só para leitura e a compilação fica no /tmp do

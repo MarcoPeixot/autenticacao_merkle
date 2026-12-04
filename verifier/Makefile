@@ -31,3 +31,4 @@ test: $(VERIFICADOR) $(VARIANTE) $(INSTRUMENTADO)
 	cd .. && $(PYTHON) -B -m tools.comparar_verificador "$(abspath $(VERIFICADOR))"
 	cd .. && $(PYTHON) -B -m tools.comparar_verificador "$(abspath $(VARIANTE))"
 	cd .. && $(PYTHON) -B -m tools.testar_mrauth "$(abspath $(VERIFICADOR))" "$(abspath $(VARIANTE))" "$(abspath $(INSTRUMENTADO))"
+	cd .. && $(PYTHON) -B -m tools.comparar_varias_raizes "$(abspath $(VERIFICADOR))" "$(abspath $(VARIANTE))" "$(abspath $(INSTRUMENTADO))"
