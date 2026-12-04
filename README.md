@@ -85,11 +85,22 @@ Ajustes da frente A pedidos no feedback da proposta.
 2. **Posição** (`docs/hipoteses.md`). A hipótese passa a ser descartada por argumento direto, e o teste exaustivo fica como confirmação.
 3. **Mutações** (`tools/mutar_verificador.py`). O relatório separa as checagens sem as quais o ataque passa (16) das que outra regra ainda cobre (5).
 
+## Oitava entrega (04/12/2026)
+
+Teste diferencial e testes adversariais da frente B.
+
+1. **Modelo em Python** (`ref/varias_raizes.py`). O verificador de várias raízes em Python: as quatro chamadas da linha de comando, as regras na ordem da especificação e o estado byte a byte, com o comprovante. A conferência do ML-DSA é um parâmetro, então o modelo testa a lógica das regras.
+2. **Vetores compartilhados** (`vectors/varias-raizes.json`). São 110 passos em 4 cenários, com ML-DSA de verdade nos três conjuntos e nos dois formatos de manifesto. Cada passo traz a linha esperada, o SHA-256 do estado e quantas assinaturas ML-DSA são conferidas. O OpenSSL 3.5.9 e o 4.1.0 geram o mesmo arquivo.
+3. **Comparação com o C** (`tools/comparar_varias_raizes.py`). Entra no `make -C verifier test`. Nos 110 passos, o C e o Python imprimem a mesma linha, gravam o mesmo estado e conferem o mesmo número de assinaturas.
+4. **Ataques contra variantes** (`tools/variantes_varias_raizes.py`, `docs/variantes-varias-raizes.md`). São 11 ataques contra a versão completa, a extensão mínima da proposta e uma variante para cada regra desligada.
+5. **Mutações** (`docs/mutacoes-do-verificador.md`). O relatório foi refeito com as 24 checagens. Só os vetores compartilhados já acusam 23 delas.
+6. **Testes** (`tests/test_varias_raizes.py`, `tests/test_vetores_varias_raizes.py`). Mais 17, agora são 149.
+
 ## Resultados
 
 ### Testes
 
-129 de 129 passando, em Python 3.9 e 3.15. No teste de mutação do modelo em Python os testes pegaram os 8 defeitos. No do verificador em C, acusaram 21 das 22 checagens retiradas: sem a checagem, o ataque passa em 16 e outra regra ainda recusa em 5. A que sobra é redundante.
+149 de 149 passando, em Python 3.9 e 3.15. No teste de mutação do modelo em Python os testes pegaram os 8 defeitos. No do verificador em C, acusaram 23 das 24 checagens retiradas: sem a checagem, o ataque passa em 18 e outra regra ainda recusa em 5. A que sobra é redundante.
 
 ### Comparação com o código do patch: igual
 
@@ -188,11 +199,28 @@ Para ver se a medição acusa erro, rodamos uma cópia do programa que não alte
 
 ### Verificador em C: igual ao Python
 
-Nos 100 vetores de raiz única, o verificador em C dá a mesma decisão do modelo em Python, nas duas compilações. Os casos de várias raízes somam 98 checagens nos três conjuntos do ML-DSA, com e sem endereços nos nós. Compila sem avisos e passa com AddressSanitizer e UBSan.
+Nos 100 vetores de raiz única, o verificador em C dá a mesma decisão do modelo em Python, nas duas compilações. Nos 110 passos dos vetores de várias raízes, os dois imprimem a mesma linha, deixam o mesmo arquivo de estado, byte a byte, e conferem o mesmo número de assinaturas ML-DSA. Os passos cobrem os 14 motivos de decisão que não dependem do sistema de arquivos, os três conjuntos do ML-DSA e as duas compilações. Os casos de integração somam mais 98 checagens. Compila sem avisos e passa com AddressSanitizer e UBSan.
+
+### Ataques contra as variantes: cada regra barra o seu ataque
+
+Rodamos 11 ataques no modelo em Python, todos a partir do mesmo estado honesto. A extensão mínima é a da proposta: registra a raiz e consulta a política, mas usa a folha do patch e não tem versões nem revogação.
+
+| Variante | Ataques aceitos | Quais |
+| --- | ---: | --- |
+| Completa | 0 | – |
+| Extensão mínima | 4 | versão antiga, outro manifesto com a mesma versão, geração revogada, geração revogada declarada como nova |
+| Sem R2 | 2 | assinatura forjada, kernel de outro sistema |
+| Sem R3 | 3 | módulo alterado, prova de outra árvore, geração revogada declarada como nova |
+| Sem R4 | 1 | permissão acima da autorizada |
+| Sem R5 | 2 | versão antiga, outro manifesto com a mesma versão |
+| Sem R6 | 1 | geração revogada |
+| Sem R7 | 0 | – |
+
+Sem a R7, a posição fora da faixa cai na R3, porque a posição está na folha. A geração declarada só é confiável porque está dentro da folha: sem a R3, a R6 compara um número que o atacante escolhe. A tabela completa está em `docs/variantes-varias-raizes.md`.
 
 ### Benchmark: primeira rodada, preliminar
 
-O medidor roda o verificador em C nas 12 configurações, nas duas variantes e nos três conjuntos ML-DSA. Antes de medir, confere que todo caso é aceito. A primeira rodada completa foi feita no Debian 13 pelo Docker, num Apple M4, com 30 rodadas por operação. Os dados brutos estão em `bench/dados/` e as tabelas em `docs/benchmark.md`. Os números são preliminares até o C passar nos vetores compartilhados de várias raízes.
+O medidor roda o verificador em C nas 12 configurações, nas duas variantes e nos três conjuntos ML-DSA. Antes de medir, confere que todo caso é aceito. A primeira rodada completa foi feita no Debian 13 pelo Docker, num Apple M4, com 30 rodadas por operação. Os dados brutos estão em `bench/dados/` e as tabelas em `docs/benchmark.md`. O C passa nos vetores compartilhados de várias raízes desde a oitava entrega.
 
 `verificar_complementar` confere a assinatura ML-DSA do manifesto a cada módulo, e não uma vez por raiz, como supõe a conta da seção do ML-DSA. Por isso, a conferência do manifesto fica com 94% a 99% do tempo de cada verificação complementar. Tempo para verificar 8.192 módulos com 16 raízes:
 
@@ -216,8 +244,9 @@ Testamos os seis jeitos de uma autoridade tentar passar um módulo pela árvore 
 | V2 permissão | Dar ao módulo permissão fora da máscara da política | R4, com R2 | ML-DSA não forjável |
 | V3 estado | Aceitar versão antiga, outro manifesto com a mesma versão ou geração revogada | R5, R6 | ML-DSA não forjável; colisão do SHA-256 |
 
-Tiramos do verificador 22 checagens, uma por vez, e rodamos os testes:
-- 21 foram acusadas, e em 16 delas o ataque passa sem a checagem;
+Tiramos do verificador 24 checagens, uma por vez, e rodamos os testes:
+- 23 foram acusadas, e em 18 delas o ataque passa sem a checagem;
+- só os vetores compartilhados, sem os casos de integração, já acusam as mesmas 23;
 - a que sobra é a de zero folhas, que a profundidade e a posição já cobrem;
 - na primeira rodada, duas sobreviveram e mostraram buracos nos testes: uma árvore sem dono na política e o `revogar` com tabela de outro assinante. Ganharam testes, junto com o de tabela antiga com os mesmos mínimos.
 
@@ -233,7 +262,7 @@ cd autenticacao_merkle
 python3 reproduzir.py
 ```
 
-Leva uns 10 segundos e a saída é esta:
+Leva uns 20 segundos e a saída é esta:
 
 ```
 ok      testes                     0.1s   OK
@@ -242,12 +271,14 @@ ok      experimento da posição     2.9s   gravado em docs/experimento-posicao.
 ok      experimento multi-alvo     3.6s   gravado em docs/experimento-multialvo.md
 ok      tabela de tamanhos         0.1s   gravado em docs/ e bench/
 ok      vetores de teste           0.0s   gravado em vectors/raiz-unica.json
+ok      vetores de várias raízes   0.4s   4 cenários, 110 passos, 14 motivos diferentes, 53 assinaturas válidas, 408 KiB
+ok      ataques às variantes       0.1s   a versão completa recusa os 11 ataques
 ok      conjuntos de teste         0.3s   gravado em docs/conjuntos.md e bench/conjuntos.csv
 
-tudo certo em 8.5s
+tudo certo em 19.2s
 ```
 
-Os arquivos em `docs/`, `bench/` e `vectors/` são regravados e têm de sair iguais (`git status` fica limpo).
+Os arquivos em `docs/`, `bench/` e `vectors/` são regravados e têm de sair iguais (`git status` fica limpo). Sem um OpenSSL 3.5 ou mais novo, o passo dos vetores de várias raízes só avisa e não regrava o arquivo.
 
 Não tem dependência externa hoje. O `requirements.txt` está vazio e fica pronto para quando tiver:
 
@@ -264,6 +295,8 @@ python3 -m tools.experimento_posicao --gravar   # experimento da posição
 python3 -m tools.experimento_multialvo --gravar # experimento multi-alvo
 python3 -m tools.tamanhos_de_prova --gravar     # tabela de tamanhos
 python3 -m tools.gerar_vetores --gravar         # vetores de teste
+python3 -m tools.gerar_vetores_varias_raizes --gravar  # vetores de várias raízes
+python3 -m tools.variantes_varias_raizes --gravar      # ataques contra as variantes
 python3 -m tools.conjuntos --gravar             # tamanhos dos conjuntos de teste
 ```
 
@@ -286,8 +319,9 @@ Na medição do ML-DSA, tamanhos e checagens saem sempre iguais. Os tempos mudam
 
 `python3 -m tools.testar_verificador` compila o verificador padrão e a
 variante com endereços nos hashes internos, no mesmo Debian 13. O teste
-compara a raiz única com o Python nos 100 vetores existentes e exercita os
-fluxos de múltiplas raízes. Roda duas vezes, a segunda com sanitizadores.
+compara a raiz única com o Python nos 100 vetores, roda os casos de
+integração de várias raízes e compara o C com o Python nos 110 passos de
+`vectors/varias-raizes.json`. Roda duas vezes, a segunda com sanitizadores.
 
 Num Linux com OpenSSL 3.5 ou mais novo, dá para rodar direto com
 `make -C verifier test`. A interface está em [`verifier/`](verifier/README.md).
@@ -297,7 +331,6 @@ Os formatos e as regras estão em [`spec/`](spec/README.md).
 
 - escolha do conjunto ML-DSA
 - decisão sobre o congelamento (a versão só sobe quando um módulo da versão nova é carregado)
-- modelo Python e vetores compartilhados de múltiplas raízes para o teste diferencial
-- medições de tempo e memória: refazer a rodada quando o C passar nos vetores compartilhados e medir a linha de base de uma assinatura ML-DSA por módulo (hoje é estimada)
+- medições de tempo e memória: refazer a rodada com o comprovante, agora que o C passa nos vetores compartilhados
 - decisão sobre conferir o manifesto uma vez por raiz em vez de a cada módulo
 - artigo e apresentação
