@@ -21,6 +21,8 @@ PASSOS = [
     ("experimento multi-alvo", ["-m", "tools.experimento_multialvo", "--gravar"]),
     ("tabela de tamanhos", ["-m", "tools.tamanhos_de_prova", "--gravar"]),
     ("vetores de teste", ["-m", "tools.gerar_vetores", "--gravar"]),
+    ("vetores de várias raízes", ["-m", "tools.gerar_vetores_varias_raizes", "--gravar"]),
+    ("ataques às variantes", ["-m", "tools.variantes_varias_raizes", "--gravar"]),
     ("conjuntos de teste", ["-m", "tools.conjuntos", "--gravar"]),
 ]
 
