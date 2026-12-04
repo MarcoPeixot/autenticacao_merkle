@@ -12,7 +12,7 @@ CONTADOR = ../tools/contar_ml_dsa.c
 FONTES = main.c merkle.c mrauth.c formatos.c arquivos.c
 CABECALHOS = merkle.h mrauth.h formatos.h arquivos.h bytes.h
 
-.PHONY: all enderecos test
+.PHONY: all enderecos test diferencial
 all: $(VERIFICADOR)
 enderecos: $(VARIANTE)
 
@@ -27,7 +27,11 @@ $(INSTRUMENTADO): $(FONTES) $(CABECALHOS) $(CONTADOR) Makefile
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -Wall -Wextra -Wpedantic $(LDFLAGS) \
 		-DEVP_PKEY_verify=contar_ml_dsa $(FONTES) $(CONTADOR) $(LDLIBS) -o "$@"
 
+diferencial: $(VERIFICADOR) $(VARIANTE) $(INSTRUMENTADO)
+	cd .. && $(PYTHON) -B -m tools.diferencial --binarios "$(abspath $(VERIFICADOR))" "$(abspath $(VARIANTE))" "$(abspath $(INSTRUMENTADO))"
+
 test: $(VERIFICADOR) $(VARIANTE) $(INSTRUMENTADO)
 	cd .. && $(PYTHON) -B -m tools.comparar_verificador "$(abspath $(VERIFICADOR))"
 	cd .. && $(PYTHON) -B -m tools.comparar_verificador "$(abspath $(VARIANTE))"
 	cd .. && $(PYTHON) -B -m tools.testar_mrauth "$(abspath $(VERIFICADOR))" "$(abspath $(VARIANTE))" "$(abspath $(INSTRUMENTADO))"
+	cd .. && $(PYTHON) -B -m tools.diferencial --binarios "$(abspath $(VERIFICADOR))" "$(abspath $(VARIANTE))" "$(abspath $(INSTRUMENTADO))"

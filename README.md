@@ -83,13 +83,25 @@ Ajustes da frente A pedidos no feedback da proposta.
 
 1. **Módulos de terceiros** (`docs/modulos-de-terceiros.md`). Como o kernel aceita hoje um módulo de fora: keyrings, MOK, `sig_enforce`, lockdown e o estado do SBAT. O que já se discutiu sobre o patch, do RFC à v5. E o exemplo que encaixa na proposta: módulos pré-compilados pela distribuição para um kernel exato, como os da NVIDIA no Ubuntu e no RHEL 10, no lugar do DKMS.
 2. **Posição** (`docs/hipoteses.md`). A hipótese passa a ser descartada por argumento direto, e o teste exaustivo fica como confirmação.
-3. **Mutações** (`tools/mutar_verificador.py`). O relatório separa as checagens sem as quais o ataque passa (16) das que outra regra ainda cobre (5).
+3. **Mutações** (`tools/mutar_verificador.py`). O relatório separa as checagens sem as quais o ataque passa das que outra regra ainda cobre (5). Com as duas do comprovante, que a frente C acrescentou, são 24 checagens e 18 em que o ataque passa.
+
+## Oitava entrega (04/12/2026)
+
+Fechou o que faltava para as medições valerem: o modelo em Python de várias raízes, os vetores compartilhados e o teste diferencial com o C, da frente B, e as tabelas e os gráficos da comparação da S3, da frente D. O manifesto conferido uma vez por pacote, a linha de base justa e o benchmark com o kernel fixo vieram da frente C.
+
+1. **Modelo de várias raízes** (`ref/mrauth.py`, `ref/ml_dsa.py`). A extensão mínima do modelo do patch: R2 a R8 na mesma ordem e com os mesmos motivos do C, o estado byte a byte (inclusive o comprovante da assinatura do manifesto) e a contagem de verificações ML-DSA. O ML-DSA vem do `openssl` 3.5 ou mais novo, porque o Python não tem.
+2. **Variantes enfraquecidas** (`tools/variantes_enfraquecidas.py`, `docs/variantes-enfraquecidas.md`). O modelo tem 24 fraquezas, uma por mutação do C. Em 23 delas algum vetor muda de decisão, e a que sobra, zero folhas, é redundante, como no C.
+3. **Vetores compartilhados** (`vectors/varias-raizes.json`, `tools/gerar_vetores_varias_raizes.py`). São 115 operações com entrada completa, estado inicial e decisão esperada, escrita à mão. As chaves e as assinaturas são determinísticas, e o arquivo sai igual no OpenSSL 3.5.9 do Debian e no 3.6.3 do Homebrew. O formato está em `vectors/README.md`.
+4. **Teste diferencial** (`tools/diferencial.py`, alvo `diferencial` do `verifier/Makefile`). Roda os vetores no C e no Python e compara a linha de decisão, o estado final e a contagem de verificações ML-DSA, nas duas compilações e com os sanitizadores. Também entra no `make test`, então as mutações do C o aproveitam. Contra três defeitos plantados no C, ele acusou os três.
+5. **Argumento de segurança** (`docs/argumento-de-seguranca.md`). Conferido contra o código. O passo 1 de V1 supunha uma assinatura verificada em todo módulo, e o código a dispensa com o comprovante. Foi reescrito (achado 9), e V1 passa a depender também de I3.
+6. **Tabelas e gráficos da S3** (`tools/tabelas_s3.py`, `docs/benchmark-s3.md`, `docs/figuras/`). Saem só dos dados brutos de `bench/dados/s3/`, com mediana e intervalo interquartil, e entram no `reproduzir.py`. Os testes conferem a fórmula de bytes contra as 8.460 linhas dos dados.
+7. **Testes** (`tests/test_mrauth.py`, `tests/test_vetores_varias_raizes.py`, `tests/test_tabelas_s3.py`). Mais 49, agora são 181.
 
 ## Resultados
 
 ### Testes
 
-129 de 129 passando, em Python 3.9 e 3.15. No teste de mutação do modelo em Python os testes pegaram os 8 defeitos. No do verificador em C, acusaram 21 das 22 checagens retiradas: sem a checagem, o ataque passa em 16 e outra regra ainda recusa em 5. A que sobra é redundante.
+181 de 181 passando em Python 3.9 (os testes que precisam do OpenSSL 3.5 só rodam quando ele existe). No teste de mutação do modelo em Python os testes pegaram os 8 defeitos. No do verificador em C, acusaram 23 das 24 checagens retiradas: sem a checagem, o ataque passa em 18 e outra regra ainda recusa em 5. A que sobra é redundante.
 
 ### Comparação com o código do patch: igual
 
@@ -188,21 +200,33 @@ Para ver se a medição acusa erro, rodamos uma cópia do programa que não alte
 
 ### Verificador em C: igual ao Python
 
-Nos 100 vetores de raiz única, o verificador em C dá a mesma decisão do modelo em Python, nas duas compilações. Os casos de várias raízes somam 98 checagens nos três conjuntos do ML-DSA, com e sem endereços nos nós. Compila sem avisos e passa com AddressSanitizer e UBSan.
+Nos 100 vetores de raiz única e nos 115 de várias raízes, o verificador em C dá a mesma decisão do modelo em Python, o mesmo estado final byte a byte e a mesma contagem de verificações ML-DSA, nas duas compilações. Os casos de integração do C somam 98 checagens nos três conjuntos do ML-DSA, com e sem endereços nos nós. Compila sem avisos e passa com AddressSanitizer e UBSan.
 
-### Benchmark: primeira rodada, preliminar
+### Benchmark: um manifesto por pacote contra uma assinatura por módulo
 
-O medidor roda o verificador em C nas 12 configurações, nas duas variantes e nos três conjuntos ML-DSA. Antes de medir, confere que todo caso é aceito. A primeira rodada completa foi feita no Debian 13 pelo Docker, num Apple M4, com 30 rodadas por operação. Os dados brutos estão em `bench/dados/` e as tabelas em `docs/benchmark.md`. Os números são preliminares até o C passar nos vetores compartilhados de várias raízes.
+A comparação da S3 corrige os dois problemas que o feedback da proposta descontou. A árvore do kernel fica fixa, com os 4.230 módulos do Debian 13, e o que varia é o número de pacotes de terceiros (1 a 16) e os módulos por pacote (1, 2, 5 e 10). A linha de base passa pelas mesmas regras R2, R4, R5 e R6, com o mesmo kernel, a mesma política e a mesma tabela de revogação. A única diferença é uma assinatura ML-DSA por pacote contra uma por módulo. Os dados brutos estão em `bench/dados/s3/`, com 30 rodadas por rota, e as tabelas e os gráficos em [`docs/benchmark-s3.md`](docs/benchmark-s3.md).
 
-`verificar_complementar` confere a assinatura ML-DSA do manifesto a cada módulo, e não uma vez por raiz, como supõe a conta da seção do ML-DSA. Por isso, a conferência do manifesto fica com 94% a 99% do tempo de cada verificação complementar. Tempo para verificar 8.192 módulos com 16 raízes:
+Bytes de autenticação por pacote e tempo do trecho complementar, em ML-DSA-44 (as razões são por módulo ÷ por pacote):
 
-| | ML-DSA-44 | ML-DSA-87 |
-| --- | ---: | ---: |
-| Uma raiz, como o patch | 19,0 ms | 19,0 ms |
-| Manifesto conferido a cada módulo, como o verificador faz hoje | 499,1 ms | 1.130,9 ms |
-| Manifesto conferido uma vez por raiz | 16,0 ms | 17,5 ms |
+| Módulos por pacote | Bytes por pacote | Bytes por módulo | Razão dos bytes | Razão do tempo, 16 pacotes |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2.554 | 2.557 | 1,0 | 0,9 |
+| 2 | 2.590 | 5.114 | 2,0 | 1,9 |
+| 5 | 3.018 | 12.785 | 4,2 | 4,2 |
+| 10 | 3.838 | 25.570 | 6,7 | 7,1 |
 
-O caminho da variante com endereços leva de 0,91 a 1,10 vez o da padrão, com mediana de 1,01, nas 24 configurações com raízes complementares. O pico de memória do medidor vai de 5,8 a 10,0 MiB, e quase toda a diferença são as entradas carregadas. Fica para a frente C decidir se o verificador guarda o manifesto já conferido.
+Um pacote de 1 módulo não ganha nada, e o ganho cresce com os módulos do pacote. O artigo não pode mais dizer "de 3,7 a 10,6 vezes". Com ML-DSA-87 a razão em bytes com 10 módulos é 7,9. O tempo acompanha os bytes porque o custo é a verificação ML-DSA: 62,6 µs em ML-DSA-44 contra 1,8 µs da subida do caminho, na rodada da S2.
+
+Com pacotes reais do Ubuntu 26.04 (kernel `7.0.0-43-generic`), em ML-DSA-44:
+
+| Pacotes | Módulos | Por pacote | Por módulo | Tempo por pacote | Tempo por módulo |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| IPU6 | 14 | 4.366 bytes | 35.798 bytes | 0,71 ms | 2,17 ms |
+| NVIDIA e ZFS | 5 + 2 | 5.608 bytes | 17.899 bytes | 21,8 ms | 22,5 ms |
+
+Os bytes seguem a conta, mas o tempo do NVIDIA e do ZFS fica quase igual nas duas rotas, porque as duas calculam o SHA-256 dos 36 MB de binários. Quando o módulo é grande, o hash dele domina, e a economia do ML-DSA aparece só nos bytes. O caminho da variante com endereços leva de 0,96 a 1,03 vez o da padrão. O estado da rota por pacote é 512 bytes maior com 16 pacotes, por causa do comprovante.
+
+Os números de `docs/benchmark.md`, da S2, dividiam os módulos igualmente entre as árvores e medem o verificador antigo. Ficam como histórico. O tempo foi medido num Apple M4, em Linux aarch64 no Docker, e não em x86_64.
 
 ### Hipótese da troca de origem: descartada no verificador
 
@@ -216,8 +240,8 @@ Testamos os seis jeitos de uma autoridade tentar passar um módulo pela árvore 
 | V2 permissão | Dar ao módulo permissão fora da máscara da política | R4, com R2 | ML-DSA não forjável |
 | V3 estado | Aceitar versão antiga, outro manifesto com a mesma versão ou geração revogada | R5, R6 | ML-DSA não forjável; colisão do SHA-256 |
 
-Tiramos do verificador 22 checagens, uma por vez, e rodamos os testes:
-- 21 foram acusadas, e em 16 delas o ataque passa sem a checagem;
+Tiramos do verificador 24 checagens, uma por vez, e rodamos os testes:
+- 23 foram acusadas, e em 18 delas o ataque passa sem a checagem;
 - a que sobra é a de zero folhas, que a profundidade e a posição já cobrem;
 - na primeira rodada, duas sobreviveram e mostraram buracos nos testes: uma árvore sem dono na política e o `revogar` com tabela de outro assinante. Ganharam testes, junto com o de tabela antiga com os mesmos mínimos.
 
@@ -265,6 +289,7 @@ python3 -m tools.experimento_multialvo --gravar # experimento multi-alvo
 python3 -m tools.tamanhos_de_prova --gravar     # tabela de tamanhos
 python3 -m tools.gerar_vetores --gravar         # vetores de teste
 python3 -m tools.conjuntos --gravar             # tamanhos dos conjuntos de teste
+python3 -m tools.tabelas_s3 --gravar            # tabelas e gráficos da S3, a partir de bench/dados/s3/
 ```
 
 A comparação com o código do patch, a medição do ML-DSA, os testes e as mutações do verificador em C e o benchmark ficam fora do `reproduzir.py` porque precisam de Docker. Na primeira vez entra também o download da imagem do Debian.
@@ -272,10 +297,19 @@ A comparação com o código do patch, a medição do ML-DSA, os testes e as mut
 ```
 python3 -m tools.comparar_com_patch --gravar   # menos de um minuto
 python3 -m tools.medir_ml_dsa --gravar         # uns 10 segundos
-python3 -m tools.testar_verificador            # uns 10 segundos
+python3 -m tools.testar_verificador            # uns 10 segundos, inclui o diferencial
+python3 -m tools.diferencial                   # só o teste diferencial, C contra Python
 python3 -m tools.mutar_verificador --gravar    # uns 10 segundos
 python3 -m tools.benchmark --gravar            # benchmark do verificador em C, em bench/dados/
-python3 -m tools.tabelas_benchmark --gravar    # tabelas do benchmark, só a partir de bench/dados/
+python3 -m tools.tabelas_benchmark --gravar    # tabelas do benchmark da S2, só a partir de bench/dados/
+python3 -m tools.benchmark_s3 > s3.csv         # comparação da S3 (ver bench/README.md)
+```
+
+Os vetores de várias raízes, as variantes enfraquecidas e o teste diferencial precisam do OpenSSL 3.5 ou mais novo, que o Debian 13 tem. Sem ele, os testes correspondentes são pulados.
+
+```
+python3 -m tools.gerar_vetores_varias_raizes --gravar   # vectors/varias-raizes.json
+python3 -m tools.variantes_enfraquecidas --gravar       # docs/variantes-enfraquecidas.md
 ```
 
 O método do benchmark, os conjuntos de teste e o formato dos dados brutos estão em [`bench/`](bench/README.md).
@@ -295,9 +329,7 @@ Os formatos e as regras estão em [`spec/`](spec/README.md).
 
 ## Falta
 
-- escolha do conjunto ML-DSA
+- refazer a rodada final do benchmark da S3 no Docker, numa máquina só, para conferir a rodada de 02/12
+- escolha do conjunto ML-DSA (os números por conjunto estão em `docs/benchmark-s3.md`)
 - decisão sobre o congelamento (a versão só sobe quando um módulo da versão nova é carregado)
-- modelo Python e vetores compartilhados de múltiplas raízes para o teste diferencial
-- medições de tempo e memória: refazer a rodada quando o C passar nos vetores compartilhados e medir a linha de base de uma assinatura ML-DSA por módulo (hoje é estimada)
-- decisão sobre conferir o manifesto uma vez por raiz em vez de a cada módulo
-- artigo e apresentação
+- revisão cruzada dos PRs e do artigo, e a apresentação

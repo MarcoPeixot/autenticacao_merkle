@@ -1,12 +1,12 @@
 # Argumento de segurança
 
-As três violações do [modelo MR-AUTH](modelo-de-ameacas.md) são barradas por regras da [especificação](../spec/README.md). O argumento depende de duas hipóteses sobre as primitivas: o ML-DSA não é forjável e o SHA-256 resiste a segunda pré-imagem e a colisão. Cada violação tem casos de teste no verificador em C. Em 22 checagens retiradas uma por vez, 21 foram acusadas por algum teste, e a que sobrevive é redundante de propósito.
+As três violações do [modelo MR-AUTH](modelo-de-ameacas.md) são barradas por regras da [especificação](../spec/README.md). O argumento depende de duas hipóteses sobre as primitivas: o ML-DSA não é forjável e o SHA-256 resiste a segunda pré-imagem e a colisão. Cada violação tem casos de teste no verificador em C. Em 24 checagens retiradas uma por vez, 23 foram acusadas por algum teste, e a que sobrevive é redundante de propósito.
 
 ## Violação, regra, hipótese e teste
 
 | Violação | Regras | Hipóteses | Casos de teste (`tools/testar_mrauth.py`) |
 | --- | --- | --- | --- |
-| V1 origem | R1, R2, R3, R7 | ML-DSA não forjável; segunda pré-imagem do SHA-256 com um alvo útil por consulta; I1 e I2 | `assinatura alterada`, `assinatura truncada`, `autoridade desconhecida`, `autoridade fora da arvore`, `arvore fora da politica`, `arvore com duas autoridades`, `manifesto da arvore principal`, `kernel`, `formato de manifesto`, `prova de outra arvore`, `modulo alterado`, `geracao divergente`, `prova curta`, `posicao`, `niveis`, `arvore complementar vazia` |
+| V1 origem | R1, R2, R3, R7 | ML-DSA não forjável; segunda pré-imagem do SHA-256 com um alvo útil por consulta; I1 e I2 | `assinatura alterada`, `assinatura truncada`, `assinatura trocada com estado aquecido`, `chave trocada com estado aquecido`, `autoridade desconhecida`, `autoridade fora da arvore`, `arvore fora da politica`, `arvore com duas autoridades`, `manifesto da arvore principal`, `kernel`, `formato de manifesto`, `prova de outra arvore`, `modulo alterado`, `geracao divergente`, `prova curta`, `posicao`, `niveis`, `arvore complementar vazia` |
 | V2 permissão | R4, com R2 | ML-DSA não forjável; I2 | `permissao`, `componente` |
 | V3 estado | R5, R6 e a atualização da tabela | ML-DSA não forjável; colisão do SHA-256 (hash do manifesto); I3 | `versao antiga`, `mesma versao com outro manifesto`, `mesma versao reassinada`, `recusa preserva versao`, `estado depois de concorrencia`, `geracao revogada`, `assinante errado`, `tabela de outro assinante`, `tabela antiga com os mesmos minimos`, `tabela antiga`, `mesma versao de tabela`, `diminuir minimo` |
 
@@ -22,7 +22,7 @@ Na árvore principal (R1), os 100 vetores de `vectors/raiz-unica.json` dão a me
 
 **V1, origem.** Suponha que o verificador aceita o módulo `m` pela árvore `t`, e que a autoridade `a` que a política associa a `t` é honesta.
 
-1. Pela R2, o manifesto tem assinatura válida da chave de `a`. A política autoriza `a` para `t`, e `t` não tem outra autoridade. Logo, ou `a` assinou o manifesto, ou o atacante forjou uma assinatura de ML-DSA. Raiz, profundidade e número de folhas são os que `a` publicou.
+1. Pela R2, o manifesto tem assinatura válida da chave de `a`, ou o estado guarda o comprovante dessa assinatura. O comprovante é `SHA-256(conjunto ‖ chave pública ‖ manifesto completo)` e só é gravado depois que a assinatura foi verificada, então ele vale como a verificação já feita: casa só com os mesmos bytes, a mesma chave e o mesmo conjunto, e trocar a assinatura, o manifesto ou a chave da política exige verificar de novo (casos `assinatura trocada com estado aquecido` e `chave trocada com estado aquecido`). A política autoriza `a` para `t`, e `t` não tem outra autoridade, e isso é conferido a cada módulo, com ou sem comprovante. Logo, ou `a` assinou o manifesto, ou o atacante forjou uma assinatura de ML-DSA, ou achou uma colisão do SHA-256 no comprovante, ou adulterou o estado, que I3 exclui. Raiz, profundidade e número de folhas são os que `a` publicou.
 2. O leitor do manifesto recusa árvore 0 e autoridade 0, então nenhuma árvore complementar se passa pela principal (caso `manifesto da arvore principal`).
 3. Pela R7, a prova tem 4 + 32 × profundidade bytes, e a posição é menor que o número de folhas.
 4. Pela R3, o caminho que começa em `SHA-256(0x03 ‖ t ‖ pos ‖ componente ‖ geração ‖ m)` termina na raiz assinada. Se essa folha não é a que `a` pôs naquela posição, em algum nível o hash coincide com o do nó honesto a partir de outra entrada. Isso é uma segunda pré-imagem do SHA-256 para um nó fixado pela posição e pela árvore.
@@ -43,9 +43,9 @@ Por isso, mesmo com a chave de revogação corrompida (A3), a geração mínima 
 
 ## Mutações
 
-[`mutacoes-do-verificador.md`](mutacoes-do-verificador.md) tira uma checagem do verificador por vez e roda os testes. As 22 checagens cobrem as regras de R1 a R7 e as três violações:
+[`mutacoes-do-verificador.md`](mutacoes-do-verificador.md) tira uma checagem do verificador por vez e roda os testes. As 24 checagens cobrem as regras de R1 a R7 e as três violações:
 
-- 21 foram acusadas por algum teste, e em 16 delas o ataque passa sem a checagem: o verificador aceita o que devia recusar;
+- 23 foram acusadas por algum teste, e em 18 delas o ataque passa sem a checagem: o verificador aceita o que devia recusar;
 - 5 delas foram acusadas com outro motivo, porque outra checagem também recusa o caso: tamanho da prova, autorização para a árvore, árvore 0, profundidade e posição. São defesas em profundidade;
 - a única que sobrevive é a de zero folhas, redundante porque a profundidade e a posição já recusam.
 
@@ -63,6 +63,7 @@ Na primeira rodada, duas checagens sobreviveram sem explicação. Ganharam teste
 | 6 | Avanço rápido: uma autoridade corrompida assina a maior versão possível e trava a árvore | R5 | Negação de serviço, fora do modelo. O dono reprovisiona o estado |
 | 7 | Uma autoridade de revogação corrompida só consegue subir mínimos | Atualização da tabela | V3b continua valendo. Subir tudo é negação de serviço |
 | 8 | A árvore com zero folhas é recusada também pela profundidade e pela posição | R7 | Mantida como defesa. A mutação sobrevive, como esperado |
+| 9 | Ao conferir o manifesto uma vez por pacote, o argumento de V1 deixou de valer como estava escrito: o passo 1 supunha uma assinatura verificada em todo módulo, e o código a dispensa quando o estado guarda o comprovante | R2 | Passo 1 reescrito acima. V1 passa a depender também de I3 e da resistência a colisão do SHA-256 sobre o comprovante. O estado final de cada operação é comparado byte a byte com o modelo em Python no teste diferencial, e as mutações `comprovante não inclui a chave pública` e `comprovante não inclui a assinatura do manifesto` são acusadas |
 
 ## O que não está provado
 
