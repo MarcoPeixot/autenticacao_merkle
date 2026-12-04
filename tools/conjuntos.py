@@ -183,12 +183,12 @@ def montar_arvores(variante: str, total: int, raizes: int) -> List[Arvore]:
 # --- Formatos da especificação -------------------------------------------------
 
 
-def corpo_manifesto(formato: int, arvore: Arvore) -> bytes:
+def corpo_manifesto(formato: int, arvore: Arvore, kernel: bytes = KERNEL) -> bytes:
     """Os 98 bytes assinados do manifesto de uma árvore complementar."""
     raiz = arvore.raiz
     return struct.pack(
         ">4sBIIQ32sIB32sQ",
-        b"AMMF", formato, arvore.id, arvore.id, VERSAO, KERNEL,
+        b"AMMF", formato, arvore.id, arvore.id, VERSAO, kernel,
         len(arvore.modulos), raiz.levels, raiz.hash, PERMISSOES,
     )  # fmt: skip
 
@@ -328,7 +328,9 @@ class Metadados:
     estado: bytes
 
 
-def montar_metadados(variante: str, arvores: Sequence[Arvore], conjunto: int, assinador) -> Metadados:
+def montar_metadados(
+    variante: str, arvores: Sequence[Arvore], conjunto: int, assinador, *, kernel: bytes = KERNEL
+) -> Metadados:
     """Manifestos, política, tabela de revogação e o estado depois de aceitar todas as árvores.
 
     Com uma raiz só não há árvore complementar: os metadados ficam vazios.
@@ -337,7 +339,7 @@ def montar_metadados(variante: str, arvores: Sequence[Arvore], conjunto: int, as
     if not complementares:
         return Metadados({}, b"", b"", b"")
     formato = VARIANTES[variante]
-    corpos = {a.id: corpo_manifesto(formato, a) for a in complementares}
+    corpos = {a.id: corpo_manifesto(formato, a, kernel) for a in complementares}
     manifestos = {a.id: assinador.assinar(f"autoridade-{a.id}", corpos[a.id]) for a in complementares}
     autoridades = {
         a.id: (assinador.publica(f"autoridade-{a.id}"), [(a.id, a.componente, PERMISSOES)]) for a in complementares
@@ -473,15 +475,21 @@ def texto_csv(linhas: List[Dict[str, object]]) -> str:
 # --- Arquivos de entrada do benchmark ---------------------------------------------
 
 
-def casos(arvores: Sequence[Arvore]) -> bytes:
-    """Um registro por módulo: árvore, componente, geração, módulo e prova, com os tamanhos em u32."""
-    out = bytearray()
+def gravar_casos(arvores, saida):
     for a in arvores:
         for n, modulo in enumerate(a.modulos):
             prova = a.prova(n)
-            out += struct.pack(">IIQI", a.id, a.componente, a.geracao, len(modulo)) + modulo
-            out += struct.pack(">I", len(prova)) + prova
-    return bytes(out)
+            saida.write(struct.pack(">IIQI", a.id, a.componente, a.geracao, len(modulo)))
+            saida.write(modulo)
+            saida.write(struct.pack(">I", len(prova)))
+            saida.write(prova)
+
+
+def casos(arvores: Sequence[Arvore]) -> bytes:
+    """Um registro por módulo: árvore, componente, geração, módulo e prova, com os tamanhos em u32."""
+    out = io.BytesIO()
+    gravar_casos(arvores, out)
+    return out.getvalue()
 
 
 def gravar_arquivos(

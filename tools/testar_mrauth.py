@@ -316,6 +316,86 @@ def testar_linha_de_base(executavel, pasta):
     return caso.casos
 
 
+def tabela_e_versoes(arquivo):
+    estado = arquivo.read_bytes()
+    assert estado[:5] in (b"AMES\x01", b"AMES\x02")
+    tamanho, = struct.unpack_from(">I", estado, 5)
+    fim_tabela = 9 + tamanho
+    total, = struct.unpack_from(">I", estado, fim_tabela)
+    inicio_versoes = fim_tabela + 4
+    largura = {1: 44, 2: 76}[estado[4]]
+    assert len(estado) == inicio_versoes + total * largura
+    versoes = dict(struct.unpack_from(">IQ", estado, inicio_versoes + i * largura) for i in range(total))
+    return estado[9:fim_tabela], versoes
+
+
+def testar_equivalencia(executavel, formato, conjunto, pasta):
+    caso = Cenario(pasta, executavel, formato, conjunto)
+    estados = tuple(pasta / f"estado-{rota}" for rota in ("merkle", "assinado"))
+    inicial = caso.tabela(1)
+
+    def gerir_ambos(comando, nome, tabela, versoes):
+        for estado in estados:
+            caso.estado = estado
+            caso.gerir(comando, nome, "OK", tabela)
+            assert tabela_e_versoes(estado) == (tabela, versoes), nome
+
+    def publicar(*, arvore=7, autoridade=1, versao=1, geracao=2, permissoes=1, mods=MODULOS):
+        manifesto, prova, raiz = caso.manifesto(
+            arvore=arvore, autoridade=autoridade, versao=versao, geracao=geracao,
+            permissoes=permissoes, modulos=mods,
+        )
+        publicacao = hashlib.sha256(b"".join(hashlib.sha256(m).digest() for m in mods)).digest()
+        corpo = corpo_declaracao_modulo(arvore, autoridade, versao, KERNEL, permissoes, publicacao,
+                                       COMPONENTE, geracao, mods[-1])
+        return manifesto, prova, raiz, caso.assinar(corpo, autoridade), mods[-1], geracao, autoridade
+
+    def conferir_ambos(nome, motivo, dados, versoes, *, modulo=None, kernel=KERNEL, politica=None):
+        manifesto, prova, raiz, assinatura, original, geracao, autoridade = dados
+        reconhecida = motivo not in {"AUTORIDADE_NAO_AUTORIZADA", "KERNEL_INCOMPATIVEL"}
+        modulo = original if modulo is None else modulo
+        antes = [estado.read_bytes() for estado in estados]
+        for estado, anterior in zip(estados, antes):
+            caso.estado = estado
+            if estado == estados[0]:
+                caso.verificar(nome, motivo, manifesto, prova, raiz if reconhecida else None, autoridade,
+                               modulo=modulo, geracao=geracao, kernel=kernel, politica=politica)
+            else:
+                argumentos = ("modulo-assinado", politica or caso.politica, estado, kernel.hex(),
+                              caso.arquivo(nome + ".decl", assinatura),
+                              caso.arquivo(nome + ".modulo", modulo))
+                caso.conferir(nome, motivo, argumentos, b"" if reconhecida else None, autoridade)
+            if motivo != "OK" and estado.read_bytes() != anterior:
+                raise AssertionError(f"{nome}: recusa alterou o estado de {estado.name}")
+            assert tabela_e_versoes(estado)[1] == versoes, nome
+        assert tabela_e_versoes(estados[0]) == tabela_e_versoes(estados[1]), nome
+
+    gerir_ambos("iniciar", "provisionamento pareado", inicial, {})
+    pacote7 = publicar()
+    pacote3 = publicar(arvore=3, autoridade=2, mods=(b"outro pacote",))
+    conferir_ambos("pacote 7 aceito", "OK", pacote7, {7: 1})
+    conferir_ambos("pacote 3 aceito sem afetar o 7", "OK", pacote3, {3: 1, 7: 1})
+    conferir_ambos("módulo de outro pacote", "ENOKEY", pacote7, {3: 1, 7: 1}, modulo=pacote3[4])
+    conferir_ambos("autoridade fora do escopo", "AUTORIDADE_NAO_AUTORIZADA",
+                   publicar(autoridade=2, versao=2), {3: 1, 7: 1})
+    conferir_ambos("kernel diferente", "KERNEL_INCOMPATIVEL", pacote7, {3: 1, 7: 1}, kernel=bytes(32))
+    restrita = caso.arquivo("politica restrita", caso.montar_politica({1: (7, 5), 2: (3,)}, permissoes=0))
+    conferir_ambos("política atual recusa pacote aceito", "PERMISSAO_NEGADA", pacote7, {3: 1, 7: 1},
+                   politica=restrita)
+    novo = publicar(versao=2)
+    conferir_ambos("recusa da versão nova preserva estado", "ENOKEY", novo, {3: 1, 7: 1}, modulo=b"alterado")
+    conferir_ambos("versão antiga ainda válida após recusa", "OK", pacote7, {3: 1, 7: 1})
+    conferir_ambos("nova versão", "OK", novo, {3: 1, 7: 2})
+    conferir_ambos("versão antiga após avanço", "ROLLBACK", pacote7, {3: 1, 7: 2})
+    conferir_ambos("publicação diferente na mesma versão", "ROLLBACK", publicar(versao=2, permissoes=3), {3: 1, 7: 2})
+    tabela = caso.tabela(2, ((COMPONENTE, 3),))
+    gerir_ambos("revogar", "revogação comum", tabela, {3: 1, 7: 2})
+    conferir_ambos("pacote 7 revogado", "REVOGADO", novo, {3: 1, 7: 2})
+    conferir_ambos("pacote 3 revogado", "REVOGADO", pacote3, {3: 1, 7: 2})
+    conferir_ambos("geração nova na versão seguinte", "OK", publicar(versao=3, geracao=3), {3: 1, 7: 3})
+    return caso.casos
+
+
 def main(padrao, enderecos, instrumentado):
     total = 0
     for verificador, formato, conjunto in ((padrao, 1, 44), (enderecos, 2, 44), (padrao, 1, 65), (padrao, 1, 87)):
@@ -328,6 +408,12 @@ def main(padrao, enderecos, instrumentado):
     with tempfile.TemporaryDirectory() as pasta:
         total_assinadas = testar_linha_de_base(instrumentado, Path(pasta))
     print(f"{total_assinadas} checagens da linha de base com assinatura por módulo.")
+    total_equivalencia = 0
+    for executavel, formato in ((padrao, 1), (enderecos, 2)):
+        for conjunto in CHAVE_BYTES:
+            with tempfile.TemporaryDirectory() as pasta:
+                total_equivalencia += testar_equivalencia(executavel, formato, conjunto, Path(pasta))
+    print(f"{total_equivalencia} checagens pareadas nas duas rotas, variantes e três conjuntos ML-DSA.")
 
 
 if __name__ == "__main__":
