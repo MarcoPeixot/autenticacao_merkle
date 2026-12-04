@@ -56,8 +56,18 @@ MUTACOES: Sequence[Mutacao] = (
     )),
     Mutacao(("R2",), "V1", "assinatura do manifesto não conferida", (
         ("verifier/mrauth.c",
-         "entrada->manifesto);\n    if (motivo != MERKLE_OK)\n        return motivo;",
-         "entrada->manifesto);\n    (void)motivo;"),
+         "        if (motivo != MERKLE_OK)\n            return motivo;",
+         "        (void)motivo;"),
+    )),
+    Mutacao(("R2",), "V1", "comprovante não inclui a assinatura do manifesto", (
+        ("verifier/mrauth.c",
+         "EVP_DigestUpdate(ctx, manifesto.dados, manifesto.tamanho)",
+         "EVP_DigestUpdate(ctx, manifesto.dados, MANIFESTO_BYTES)"),
+    )),
+    Mutacao(("R2",), "V1", "comprovante não inclui a chave pública", (
+        ("verifier/mrauth.c",
+         "        EVP_DigestUpdate(ctx, politica->chave_autoridade, conjunto->chave_bytes) == 1 &&\n",
+         ""),
     )),
     Mutacao(("R2",), "V1", "autorização da autoridade para a árvore não conferida", (
         ("verifier/mrauth.c",
@@ -76,7 +86,7 @@ MUTACOES: Sequence[Mutacao] = (
     )),
     Mutacao(("R2",), "V1", "hash do kernel não conferido", (
         ("verifier/mrauth.c",
-         "    if (memcmp(entrada->kernel, manifesto->kernel, HASH_BYTES) != 0)",
+         "    if (memcmp(kernel, kernel_assinado, HASH_BYTES) != 0)",
          "    if (0)"),
     )),
     Mutacao(("R3",), "V1", "folha sem o número da árvore, no C e no gerador dos testes", (
@@ -94,27 +104,27 @@ MUTACOES: Sequence[Mutacao] = (
     )),
     Mutacao(("R4",), "V2", "permissões pedidas não conferidas com a máscara", (
         ("verifier/mrauth.c",
-         "    if ((manifesto->permissoes & ~ler_u64(politica->autorizacao + 8)) != 0)",
+         "    if ((permissoes & ~ler_u64(politica->autorizacao + 8)) != 0)",
          "    if (0)"),
     )),
     Mutacao(("R5",), "V3", "versão menor que a aceita passa", (
         ("verifier/mrauth.c",
-         "    if (manifesto->versao < versao_anterior)\n        return MERKLE_ROLLBACK;",
+         "        if (versao < versao_anterior)\n            return MERKLE_ROLLBACK;",
          "    if (0)\n        return MERKLE_ROLLBACK;"),
     )),
     Mutacao(("R5",), "V3", "outro manifesto com a versão aceita passa", (
         ("verifier/mrauth.c",
-         "    if (aceito && manifesto->versao == versao_anterior &&",
-         "    if (0 && aceito && manifesto->versao == versao_anterior &&"),
+         "        if (versao == versao_anterior &&",
+         "        if (0 && versao == versao_anterior &&"),
     )),
     Mutacao(("R5",), "V3", "versão aceita não gravada no estado", (
         ("verifier/mrauth.c",
-         "    if (manifesto->versao > versao_anterior &&\n        !montar_estado(",
-         "    if (0 && manifesto->versao > versao_anterior &&\n        !montar_estado("),
+         "    if (decisao.motivo == MERKLE_OK && !conferida &&\n        !montar_estado(",
+         "    if (0 && decisao.motivo == MERKLE_OK && !conferida &&\n        !montar_estado("),
     )),
     Mutacao(("R6",), "V3", "geração mínima não conferida", (
         ("verifier/mrauth.c",
-         "    if (entrada->geracao < valor_registro(&estado->revogacao.geracoes, entrada->componente))",
+         "    if (geracao < valor_registro(&estado->revogacao.geracoes, componente))",
          "    if (0)"),
     )),
     Mutacao(("R6",), "V3", "assinatura da tabela inicial não conferida", (

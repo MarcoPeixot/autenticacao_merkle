@@ -67,7 +67,11 @@ Cada operação tem uma passada de aquecimento e depois 30 rodadas. Uma rodada c
 
 A memória é o pico de memória residente de cada processo, com as entradas carregadas. No Linux ela vem do `VmHWM` de `/proc/self/status`, porque o `ru_maxrss` sobrevive ao `exec` e traria o pico do Python que chama o medidor. No macOS vem do `ru_maxrss`. Também ficam registrados os bytes das entradas e do estado. A medida inclui o processo e a libcrypto e deve ser revista com a frente C.
 
-`verificar_complementar` confere a assinatura ML-DSA do manifesto a cada módulo. Por isso as tabelas mostram dois totais para o conjunto inteiro: com o manifesto conferido a cada módulo, como a API faz hoje, e conferido uma vez por raiz, com o caminho por módulo.
+Os dados brutos de 27/11 medem a implementação que conferia ML-DSA a cada
+módulo. A tabela inclui uma estimativa da conferência por raiz. Desde a S3,
+a operação `complementar` deste medidor usa o comprovante já registrado
+durante o provisionamento. A medição por lote abaixo inclui o custo da primeira
+verificação de cada pacote.
 
 ### Dados brutos
 
@@ -79,8 +83,93 @@ A memória é o pico de memória residente de cada processo, com as entradas car
 
 Com uma raiz só não há ML-DSA, e `ml_dsa` fica 0.
 
-## Falta
+## Comparação da S3
 
-- Refazer a rodada completa no Docker depois que o C passar nos vetores compartilhados.
-- A linha de base: uma assinatura ML-DSA por módulo.
-- Rever a medida de memória com a frente C.
+A grade sintética mantém 4.230 módulos na árvore principal, a contagem
+usada no plano para o Debian 13. As duas rotas complementares recebem os
+mesmos módulos, kernel, autoridades, parâmetros ML-DSA, política e tabela de
+revogação. Uma rota recebe manifesto e provas e a outra recebe declarações
+individuais assinadas. Cada rota roda em um processo próprio.
+
+```sh
+python3 -m tools.benchmark_s3 --ml-dsa 44 --pacotes 1 --modulos-por-pacote 1,5 > piloto-s3.csv
+python3 -m tools.benchmark_s3 --variantes padrao,enderecos --pacotes 1,2,4,8,16 \
+  --modulos-por-pacote 1,2,5,10 > benchmark-s3.csv
+```
+
+O relatório tem uma linha por rodada e rota. O medidor provisiona a mesma
+tabela antes de cronometrar e faz uma passada de aquecimento. Em cada rodada,
+o lote parte de um estado em memória com versões vazias. O tempo do lote
+inclui a verificação da árvore principal, a primeira assinatura de cada pacote
+ou as assinaturas individuais e as atualizações de estado em memória. A coluna
+`complementares_us` mede o trecho após a árvore principal. Geração, assinatura
+e leitura dos arquivos ocorrem fora do cronômetro.
+
+Os bytes de autenticação complementar somam manifestos e provas na rota por
+pacote e as declarações assinadas na rota individual. O estado persistente
+é contado à parte. O pico de RSS inclui o processo, as entradas, o estado e
+a libcrypto, e aparece repetido nas linhas do mesmo processo. O CSV registra
+arquitetura, compilador, OpenSSL e sistema.
+
+### Cargas mistas e binários do Ubuntu
+
+A opção `--carga` recebe o número de módulos de cada pacote, na ordem em que
+eles serão verificados. A raiz principal sintética continua com 4.230 módulos.
+
+```sh
+python3 -m tools.benchmark_s3 --carga 2+5 --carga 1+2+5+10 --carga 14+5+2 > cargas-mistas.csv
+```
+
+O corpus real vem do Ubuntu 26.04 amd64 e fixa o kernel `7.0.0-43-generic`,
+versão de pacote `7.0.0-43.43`. O script usa o snapshot de 29/11/2026,
+confere o SHA-256 de cada `.deb` e gera `proveniencia.csv` com URLs, hashes,
+contagens e bytes. A árvore principal contém os 6.901 arquivos de
+`linux-modules-7.0.0-43-generic`. A imagem assinada do Ubuntu fornece
+o digest de compatibilidade referenciado pelas duas rotas.
+
+| Pacote complementar | Módulos |
+| --- | ---: |
+| Intel IPU6 (câmera) | 14 |
+| NVIDIA 580 Open | 5 |
+| OpenZFS | 2 |
+
+Os arquivos `.ko` são descompactados, preservando os bytes que estavam dentro
+da compressão do pacote. O verificador em espaço de usuário trata esses
+binários amd64 como dados. A execução mede o custo criptográfico do
+protótipo em Debian 13. A leitura, a descompressão e o carregamento no kernel
+ficam fora do cronômetro. O cenário usa chaves ML-DSA de teste e uma árvore
+complementar por pacote, inclusive quando a distribuição publica vários
+pacotes usando sua própria infraestrutura de assinatura.
+
+```sh
+python3 -m tools.corpus_ubuntu_s3 bench/build/corpus-ubuntu-s3
+python3 -m tools.benchmark_s3 --dados-reais bench/build/corpus-ubuntu-s3 \
+  --ml-dsa 44 --pacote-real ipu6 > s3-ipu6.csv
+python3 -m tools.benchmark_s3 --dados-reais bench/build/corpus-ubuntu-s3 \
+  --ml-dsa 44 --pacote-real nvidia --pacote-real zfs > s3-nvidia-zfs.csv
+python3 -m tools.benchmark_s3 --dados-reais bench/build/corpus-ubuntu-s3 \
+  --ml-dsa 44 > s3-todos.csv
+```
+
+A preparação usa `curl`, `ar` e `zstd`. Cada cenário real roda 30 rodadas por
+rota por padrão. O CSV registra a origem dos módulos, o SHA-256 da imagem e
+o volume de binários por grupo. As métricas de autenticação continuam
+separadas dos bytes dos módulos e do estado.
+
+Na rodada local de 02/12/2026, o medidor rodou em Debian 13 aarch64 com
+ML-DSA-44 e a variante padrão. A tabela usa a mediana das 30 rodadas por
+rota e apenas o tempo do trecho complementar.
+
+| Pacotes | Autenticação por pacote | Assinatura por módulo | Tempo por pacote | Tempo por módulo |
+| --- | ---: | ---: | ---: | ---: |
+| IPU6 | 4.366 bytes | 35.798 bytes | 0,71 ms | 2,17 ms |
+| NVIDIA e ZFS | 5.608 bytes | 17.899 bytes | 21,82 ms | 22,54 ms |
+| IPU6, NVIDIA e ZFS | 9.974 bytes | 53.697 bytes | 22,48 ms | 24,53 ms |
+
+IPU6 soma cerca de 0,81 MB de módulos descompactados. NVIDIA e ZFS somam
+36,45 MB, que as duas rotas precisam hashear. A economia de metadados
+persistiu e a diferença de tempo foi proporcionalmente menor nessa carga.
+No tempo do lote completo, a árvore principal é a maior parcela.
+
+Os resultados finais do artigo dependem dos vetores compartilhados de várias
+raízes. A primeira rodada de 27/11 fica registrada em `bench/dados/`.

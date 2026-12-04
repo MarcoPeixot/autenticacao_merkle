@@ -22,6 +22,10 @@ struct decisao_mrauth verificar_complementar(
     struct bytes politica, struct bytes estado, const struct entrada_mrauth *entrada,
     struct buffer *estado_novo);
 
+struct decisao_mrauth verificar_modulo_assinado(
+    struct bytes politica, struct bytes estado, const unsigned char *kernel,
+    struct bytes declaracao, struct bytes modulo, struct buffer *estado_novo);
+
 enum resultado_merkle iniciar_estado(
     struct bytes politica, struct bytes tabela, struct buffer *estado_novo);
 

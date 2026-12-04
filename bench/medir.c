@@ -57,7 +57,7 @@ struct caso {
     uint32_t componente;
     uint64_t geracao;
     struct bytes modulo;
-    struct bytes prova;
+    struct bytes autenticacao;
 };
 
 struct arvore {
@@ -122,7 +122,7 @@ static struct arvore *arvore_de(uint32_t id)
     return NULL;
 }
 
-static void carregar(const char *pasta, int conjunto)
+static void carregar(const char *pasta, int conjunto, bool assinados)
 {
     struct buffer raiz = ler(pasta, "raiz.bin");
     if (raiz.tamanho != 4 + HASH_BYTES)
@@ -135,7 +135,7 @@ static void carregar(const char *pasta, int conjunto)
     if (kernel.tamanho != HASH_BYTES)
         falhou("%s", "kernel.bin deveria ter 32 bytes");
 
-    /* casos.bin: árvore:u32 componente:u32 geração:u64 tamanho:u32 módulo tamanho:u32 prova */
+    /* casos.bin: árvore:u32 componente:u32 geração:u64 tamanho:u32 módulo tamanho:u32 autenticação */
     static struct buffer dados;
     dados = ler(pasta, "casos.bin");
     size_t capacidade = 1024, posicao = 0;
@@ -152,8 +152,8 @@ static void carregar(const char *pasta, int conjunto)
         c->geracao = ler_u64(cabecalho + 8);
         c->modulo.tamanho = ler_u32(cabecalho + 16);
         c->modulo.dados = pedaco(&dados, &posicao, c->modulo.tamanho);
-        c->prova.tamanho = ler_u32(pedaco(&dados, &posicao, 4));
-        c->prova.dados = pedaco(&dados, &posicao, c->prova.tamanho);
+        c->autenticacao.tamanho = ler_u32(pedaco(&dados, &posicao, 4));
+        c->autenticacao.dados = pedaco(&dados, &posicao, c->autenticacao.tamanho);
     }
     principais = malloc((total_casos + 1) * sizeof(size_t));
     complementares = malloc((total_casos + 1) * sizeof(size_t));
@@ -168,7 +168,7 @@ static void carregar(const char *pasta, int conjunto)
             continue;
         }
         complementares[total_complementares++] = i;
-        if (arvore_de(casos[i].arvore) != NULL)
+        if (assinados || arvore_de(casos[i].arvore) != NULL)
             continue;
         if (total_arvores == MAX_ARVORES)
             falhou("%s", "árvores demais");
@@ -181,7 +181,7 @@ static void carregar(const char *pasta, int conjunto)
             falhou("manifesto %s inválido para esta compilação", nome);
     }
 
-    if (total_arvores == 0)
+    if (total_complementares == 0)
         return;
     politica = ler(subpasta, "politica.bin");
     revogacao = ler(subpasta, "revogacao.bin");
@@ -194,7 +194,7 @@ static void carregar(const char *pasta, int conjunto)
                 break;
             }
         }
-        if (!ler_politica(bytes_de(&politica), &a->manifesto, componente, &a->politica) ||
+        if (!ler_politica(bytes_de(&politica), a->manifesto.arvore, a->manifesto.autoridade, componente, &a->politica) ||
             a->politica.chave_autoridade == NULL)
             falhou("%s", "a política não tem a autoridade de um manifesto");
     }
@@ -206,7 +206,7 @@ static enum resultado_merkle op_principal(size_t i)
 {
     const struct caso *c = &casos[principais[i]];
     return verificar_raiz_unica(&raiz_principal, c->modulo.dados, c->modulo.tamanho,
-                                c->prova.dados, c->prova.tamanho);
+                                c->autenticacao.dados, c->autenticacao.tamanho);
 }
 
 static enum resultado_merkle op_caminho(size_t i)
@@ -216,7 +216,7 @@ static enum resultado_merkle op_caminho(size_t i)
     const struct folha_complementar folha = {
         a->id, a->manifesto.numero_folhas, c->componente, c->geracao,
     };
-    return verificar_prova_complementar(&a->manifesto.raiz, &folha, c->modulo, c->prova);
+    return verificar_prova_complementar(&a->manifesto.raiz, &folha, c->modulo, c->autenticacao);
 }
 
 /* O mesmo que verificar_assinatura, em verifier/mrauth.c, que é estática. */
@@ -243,22 +243,22 @@ static enum resultado_merkle op_manifesto(size_t i)
     return verificou == 0 ? MERKLE_ASSINATURA_INVALIDA : MERKLE_ERRO_CRIPTOGRAFICO;
 }
 
-static struct decisao_mrauth complementar(size_t i, struct buffer *novo)
+static struct decisao_mrauth complementar(size_t i, struct bytes estado_lido, struct buffer *novo)
 {
     const struct caso *c = &casos[complementares[i]];
     const struct arvore *a = arvore_de(c->arvore);
     const struct entrada_mrauth entrada = {
         .kernel = kernel.dados, .manifesto = bytes_de(&a->bruto),
-        .modulo = c->modulo, .prova = c->prova,
+        .modulo = c->modulo, .prova = c->autenticacao,
         .componente = c->componente, .geracao = c->geracao,
     };
-    return verificar_complementar(bytes_de(&politica), bytes_de(&estado), &entrada, novo);
+    return verificar_complementar(bytes_de(&politica), estado_lido, &entrada, novo);
 }
 
 static enum resultado_merkle op_complementar(size_t i)
 {
     struct buffer novo;
-    struct decisao_mrauth decisao = complementar(i, &novo);
+    struct decisao_mrauth decisao = complementar(i, bytes_de(&estado), &novo);
     if (novo.dados != NULL) {
         /* Com o estado já aceito, nenhuma verificação deveria pedir gravação. */
         free(novo.dados);
@@ -314,7 +314,7 @@ static void provisionar(void)
             if (casos[complementares[i]].arvore != arvores[t].id)
                 continue;
             struct buffer novo;
-            if (complementar(i, &novo).motivo != MERKLE_OK || novo.dados == NULL)
+            if (complementar(i, bytes_de(&estado), &novo).motivo != MERKLE_OK || novo.dados == NULL)
                 falhou("%s", "a primeira verificação de uma árvore não foi aceita");
             free(estado.dados);
             estado = novo;
@@ -354,12 +354,67 @@ static size_t pico_de_memoria(void)
 #endif
 }
 
+/* Cada lote da S3 começa com a mesma tabela já provisionada e a lista de versões vazia. */
+static size_t conferir_lote(bool assinados, const struct buffer *inicial, double *inicio_complementares)
+{
+    struct buffer atualizado = {0};
+    conferir(PRINCIPAL);
+    *inicio_complementares = agora_us();
+    for (size_t i = 0; i < total_complementares; i++) {
+        const struct caso *c = &casos[complementares[i]];
+        const struct bytes estado_lido = bytes_de(atualizado.dados ? &atualizado : inicial);
+        struct buffer novo;
+        struct decisao_mrauth decisao = assinados
+            ? verificar_modulo_assinado(bytes_de(&politica), estado_lido, kernel.dados, c->autenticacao, c->modulo, &novo)
+            : complementar(i, estado_lido, &novo);
+        if (decisao.motivo != MERKLE_OK) {
+            fprintf(stderr, "medir: lote recusou o módulo complementar %zu (motivo %d)\n",
+                    i, (int)decisao.motivo);
+            exit(1);
+        }
+        if (novo.dados != NULL) {
+            free(atualizado.dados);
+            atualizado = novo;
+        }
+    }
+    size_t tamanho = atualizado.dados ? atualizado.tamanho : inicial->tamanho;
+    free(atualizado.dados);
+    return tamanho;
+}
+
+static int medir_lotes(int rodadas, bool assinados)
+{
+    struct buffer inicial;
+    if (total_complementares == 0 ||
+        iniciar_estado(bytes_de(&politica), bytes_de(&revogacao), &inicial) != MERKLE_OK)
+        falhou("%s", "lote sem módulos complementares ou com revogação inválida");
+
+    double inicio_complementares;
+    size_t estado_bytes = conferir_lote(assinados, &inicial, &inicio_complementares);
+    double lote_us[MAX_RODADAS], complementares_us[MAX_RODADAS];
+    for (int r = 0; r < rodadas; r++) {
+        double inicio = agora_us();
+        conferir_lote(assinados, &inicial, &inicio_complementares);
+        double fim = agora_us();
+        lote_us[r] = fim - inicio;
+        complementares_us[r] = fim - inicio_complementares;
+    }
+    free(inicial.dados);
+    size_t memoria = pico_de_memoria();
+    printf("casos %zu %zu\n", total_principais, total_complementares);
+    for (int r = 0; r < rodadas; r++)
+        printf("%.4f %.4f %zu %zu\n", lote_us[r], complementares_us[r], memoria, estado_bytes);
+    return fflush(stdout) == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 4) {
-        fprintf(stderr, "Uso: %s <pasta da configuração> <44|65|87> <rodadas>\n", argv[0]);
+    bool lote = argc == 5 && (strcmp(argv[4], "pacote") == 0 || strcmp(argv[4], "assinado") == 0);
+    if (argc != 4 && !lote) {
+        fprintf(stderr, "Uso: %s <pasta da configuração> <44|65|87> <rodadas> [pacote|assinado]\n", argv[0]);
         return 1;
     }
+    bool assinados = lote && strcmp(argv[4], "assinado") == 0;
     int conjunto = atoi(argv[2]);
     int rodadas = atoi(argv[3]);
     if ((conjunto != 44 && conjunto != 65 && conjunto != 87) || rodadas < 1 || rodadas > MAX_RODADAS) {
@@ -367,7 +422,9 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    carregar(argv[1], conjunto);
+    carregar(argv[1], conjunto, assinados);
+    if (lote)
+        return medir_lotes(rodadas, assinados);
     if (total_arvores > 0)
         provisionar();
 
