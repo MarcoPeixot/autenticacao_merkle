@@ -62,7 +62,7 @@ jobs:
           tail -n +2 /tmp/todos.csv >> bench/dados/pacotes-reais.csv
           cp bench/build/corpus-ubuntu/proveniencia.csv bench/dados/proveniencia.csv
 
-      - name: Regenerar tabelas, gráficos e validar reprodução completa
+      - name: Regenerar tabelas e validar reprodução completa
         run: |
           python3 -m tools.tabelas_benchmark --gravar
           python3 reproduzir.py
@@ -74,7 +74,6 @@ jobs:
           path: |
             bench/dados/
             docs/benchmark.md
-            docs/figuras/
             docs/ml-dsa.md
             docs/comparacao-com-patch.md
             docs/mutacoes-do-verificador.md

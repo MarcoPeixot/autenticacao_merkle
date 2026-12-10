@@ -1,4 +1,4 @@
-"""Tabelas e gráficos do benchmark, montados só a partir dos dados brutos de ``bench/dados/``.
+"""Tabelas do benchmark, montadas só a partir dos dados brutos de ``bench/dados/``.
 
 Os dados saem de ``tools/benchmark.py``. Cada configuração compara duas rotas
 equivalentes com o mesmo kernel fixo, a mesma política ``AMPO`` v2 (com nomes
@@ -9,21 +9,18 @@ ELF), a mesma tabela de revogação ``AMRV`` com expiração e o mesmo relógio:
 - **Por módulo:** uma declaração assinada (``AMMS``) por módulo, verificada
   individualmente.
 
-Gera ``docs/benchmark.md`` e os gráficos SVG em ``docs/figuras/``, incluindo o
-painel duplo ``comparacao-painel.svg`` (Figura 1) com rótulos espaçados sem
-sobreposição. Todas as razões usam duas casas decimais para manter consistência
-exata entre tabelas e texto.
+Gera ``docs/benchmark.md`` com mediana e dispersão (Q1–Q3) e razões sempre com
+duas casas decimais.
 
 Uso, a partir da raiz do repositório:
 
     python3 -m tools.tabelas_benchmark            # tabelas no terminal
-    python3 -m tools.tabelas_benchmark --gravar   # grava docs/benchmark.md e docs/figuras/
+    python3 -m tools.tabelas_benchmark --gravar   # grava docs/benchmark.md
 """
 
 from __future__ import annotations
 
 import csv
-import html
 import statistics
 import sys
 from collections import defaultdict
@@ -35,7 +32,6 @@ from tools.medir_ml_dsa import mediana_e_quartis
 RAIZ_DO_REPOSITORIO = Path(__file__).resolve().parent.parent
 DADOS = RAIZ_DO_REPOSITORIO / "bench" / "dados"
 SAIDA = RAIZ_DO_REPOSITORIO / "docs" / "benchmark.md"
-FIGURAS = RAIZ_DO_REPOSITORIO / "docs" / "figuras"
 
 ROTAS = ("pacote", "assinado")
 NOME_DA_ROTA = {"pacote": "Por pacote", "assinado": "Por módulo"}
@@ -244,232 +240,6 @@ def tabela_enderecos(grade: Dados) -> List[str]:
     return linhas
 
 
-# --- Gráficos em SVG ------------------------------------------------------------------------
-
-ESTILO = (
-    "svg{--sf:#fff;--t1:#191919;--t2:#666;--gr:#e4e4e4;--c1:#257de0;--c2:#f47230}"
-    "@media (prefers-color-scheme:dark){svg{--sf:#191919;--t1:#efefef;--t2:#9c9c9c;--gr:#333;--c1:#338ced;--c2:#e76624}}"
-    "text{font:12px system-ui,-apple-system,Segoe UI,sans-serif;fill:var(--t2)}"
-    ".t{font-size:15px;font-weight:600;fill:var(--t1)}.s{fill:var(--t2)}.v{fill:var(--t1)}"
-    ".p{font-size:13px;font-weight:600;fill:var(--t1)}"
-)
-LARGURA, ALTURA = 720, 420
-SEPARACAO_MIN_ROTULO = 22.0
-
-
-class Serie(NamedTuple):
-    nome: str
-    curto: str
-    valores: Sequence[float]
-    cor: str  # "var(--c1)" ou "var(--c2)"
-    tracejado: bool = False
-
-
-def escala(maximo: float) -> Tuple[float, float]:
-    """(topo, passo) com 4 a 6 linhas de grade."""
-    for passo in (1, 2, 2.5, 5):
-        for potencia in (10.0 ** k for k in range(-3, 9)):
-            p = passo * potencia
-            if 3 <= maximo / p <= 5.5:
-                return p * (int(maximo / p) + (0 if maximo % p == 0 else 1)), p
-    return maximo, maximo / 4
-
-
-def esc(texto: str) -> str:
-    return html.escape(texto, quote=True)
-
-
-def moldura(titulo: str, subtitulo: str, corpo: List[str], largura: int = LARGURA, altura: int = ALTURA) -> str:
-    return "\n".join(
-        [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {largura} {altura}" width="{largura}" height="{altura}" '
-         f'role="img" aria-label="{esc(titulo)}. {esc(subtitulo)}">',
-         f"<style>{ESTILO}</style>", f'<title>{esc(titulo)}</title>',
-         f'<rect width="{largura}" height="{altura}" fill="var(--sf)"/>',
-         f'<text class="t" x="24" y="28">{esc(titulo)}</text>',
-         f'<text class="s" x="24" y="48">{esc(subtitulo)}</text>', *corpo, "</svg>", ""]
-    )  # fmt: skip
-
-
-def legenda(series: Sequence[Serie], y0: float, x0: float = 24.0, passo_x: float = 310.0) -> List[str]:
-    saida = []
-    for i, s in enumerate(series):
-        x, y = x0 + (i % 2) * passo_x, y0 + (i // 2) * 18
-        traco = ' stroke-dasharray="6 4"' if s.tracejado else ""
-        saida.append(f'<line x1="{x:.1f}" y1="{y - 4:.1f}" x2="{x + 22:.1f}" y2="{y - 4:.1f}" style="stroke:{s.cor}" stroke-width="2"{traco}/>')
-        saida.append(f'<text class="v" x="{x + 28:.1f}" y="{y:.1f}">{esc(s.nome)}</text>')
-    return saida
-
-
-def eixo_y(topo: float, passo: float, area: Tuple[float, float, float, float], formatar) -> List[str]:
-    esquerda, cima, direita, baixo = area
-    saida = []
-    n = int(round(topo / passo))
-    for k in range(n + 1):
-        valor = k * passo
-        y = baixo - (baixo - cima) * valor / topo
-        saida.append(f'<line x1="{esquerda:.1f}" y1="{y:.1f}" x2="{direita:.1f}" y2="{y:.1f}" '
-                     f'style="stroke:var(--gr)" stroke-width="{1 if k else 1.5}"/>')  # fmt: skip
-        saida.append(f'<text x="{esquerda - 8:.1f}" y="{y + 4:.1f}" text-anchor="end">{esc(formatar(valor))}</text>')
-    return saida
-
-
-def distribuir_rotulos(ys_finais: Sequence[float], cima: float, baixo: float,
-                       separacao: float = SEPARACAO_MIN_ROTULO) -> List[float]:
-    """Afasta rótulos verticais preservando ordem e limites [cima, baixo], sem sobreposição."""
-    ordem = sorted(range(len(ys_finais)), key=lambda i: ys_finais[i])
-    pos = [ys_finais[i] for i in ordem]
-    # Empurra para baixo para garantir distância mínima.
-    for k in range(len(pos)):
-        limite = cima if k == 0 else pos[k - 1] + separacao
-        if pos[k] < limite:
-            pos[k] = limite
-    # Se estourar o fundo, empurra o bloco inteiro para cima mantendo a separação.
-    if pos and pos[-1] > baixo:
-        pos[-1] = baixo
-        for k in range(len(pos) - 2, -1, -1):
-            if pos[k] > pos[k + 1] - separacao:
-                pos[k] = pos[k + 1] - separacao
-    resultado = [0.0] * len(ys_finais)
-    for k, idx in enumerate(ordem):
-        resultado[idx] = pos[k]
-    return resultado
-
-
-def desenhar_painel_linhas(area: Tuple[float, float, float, float], categorias: Sequence[str], rotulo_x: str,
-                           series: Sequence[Serie], formatar, unidade: str, titulo_painel: str = "") -> List[str]:
-    esquerda, cima, direita, baixo = area
-    topo, passo = escala(max(max(s.valores) for s in series))
-    corpo: List[str] = []
-    if titulo_painel:
-        corpo.append(f'<text class="p" x="{esquerda:.1f}" y="{cima - 14:.1f}">{esc(titulo_painel)}</text>')
-    corpo += eixo_y(topo, passo, area, formatar)
-    largura = (direita - esquerda) / len(categorias)
-    xs = [esquerda + (i + 0.5) * largura for i in range(len(categorias))]
-    for x, c in zip(xs, categorias):
-        corpo.append(f'<text x="{x:.1f}" y="{baixo + 20:.1f}" text-anchor="middle">{esc(c)}</text>')
-    corpo.append(f'<text x="{(esquerda + direita) / 2:.1f}" y="{baixo + 40:.1f}" text-anchor="middle">{esc(rotulo_x)}</text>')
-
-    ys_finais = []
-    for s in series:
-        ys = [baixo - (baixo - cima) * v / topo for v in s.valores]
-        pontos = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys))
-        traco = ' stroke-dasharray="6 4"' if s.tracejado else ""
-        corpo.append(f'<polyline points="{pontos}" fill="none" style="stroke:{s.cor}" stroke-width="2" '
-                     f'stroke-linecap="round" stroke-linejoin="round"{traco}/>')  # fmt: skip
-        for x, y, v, c in zip(xs, ys, s.valores, categorias):
-            corpo.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" style="fill:{s.cor};stroke:var(--sf)" stroke-width="2">'
-                         f"<title>{esc(s.nome)}, {esc(c)}: {esc(formatar(v))} {esc(unidade)}</title></circle>")  # fmt: skip
-        ys_finais.append(ys[-1])
-
-    ys_rotulos = distribuir_rotulos(ys_finais, cima + 4.0, baixo - 4.0)
-    x_ponto = xs[-1]
-    x_texto = direita + 10.0
-    for s, y_fim, y_rot in zip(series, ys_finais, ys_rotulos):
-        corpo.append(f'<line x1="{x_ponto + 5:.1f}" y1="{y_fim:.1f}" x2="{x_texto - 4:.1f}" y2="{y_rot:.1f}" '
-                     f'style="stroke:{s.cor}" stroke-width="1" stroke-opacity="0.55"/>')
-        corpo.append(f'<text class="v rotulo-serie" x="{x_texto:.1f}" y="{y_rot + 4:.1f}">{esc(s.curto)}</text>')
-    return corpo
-
-
-def grafico_linhas(titulo: str, subtitulo: str, categorias: Sequence[str], rotulo_x: str, series: Sequence[Serie],
-                   formatar, unidade: str) -> str:  # fmt: skip
-    area = (72.0, 134.0, LARGURA - 154.0, ALTURA - 54.0)
-    corpo = legenda(series, 78) + desenhar_painel_linhas(area, categorias, rotulo_x, series, formatar, unidade)
-    return moldura(titulo, subtitulo, corpo)
-
-
-def grafico_painel_duplo(titulo: str, subtitulo: str, cat_esq: Sequence[str], rot_esq: str, series_esq: Sequence[Serie],
-                         fmt_esq, un_esq: str, tit_esq: str, cat_dir: Sequence[str], rot_dir: str,
-                         series_dir: Sequence[Serie], fmt_dir, un_dir: str, tit_dir: str) -> str:
-    largura, altura = 1120, 440
-    corpo = legenda(series_esq, 78, x0=24.0, passo_x=270.0)
-    area_esq = (72.0, 152.0, 420.0, altura - 54.0)
-    area_dir = (624.0, 152.0, 968.0, altura - 54.0)
-    corpo += desenhar_painel_linhas(area_esq, cat_esq, rot_esq, series_esq, fmt_esq, un_esq, tit_esq)
-    corpo += desenhar_painel_linhas(area_dir, cat_dir, rot_dir, series_dir, fmt_dir, un_dir, tit_dir)
-    return moldura(titulo, subtitulo, corpo, largura=largura, altura=altura)
-
-
-def grafico_barras(titulo: str, subtitulo: str, categorias: Sequence[str], series: Sequence[Serie], formatar,
-                   unidade: str) -> str:  # fmt: skip
-    esquerda, cima, direita, baixo = 72.0, 134.0, LARGURA - 24.0, ALTURA - 42.0
-    topo, passo = escala(max(max(s.valores) for s in series))
-    corpo = legenda(series, 78) + eixo_y(topo, passo, (esquerda, cima, direita, baixo), formatar)
-    grupo = (direita - esquerda) / len(categorias)
-    largura = min(56.0, grupo * 0.7 / len(series))
-    for i, c in enumerate(categorias):
-        centro = esquerda + (i + 0.5) * grupo
-        corpo.append(f'<text x="{centro:.1f}" y="{baixo + 20:.1f}" text-anchor="middle">{esc(c)}</text>')
-        for j, s in enumerate(series):
-            x = centro + (j - len(series) / 2) * (largura + 2)
-            altura = (baixo - cima) * s.valores[i] / topo
-            y, r = baixo - altura, min(4.0, altura, largura / 2)
-            corpo.append(
-                f'<path d="M{x:.1f},{baixo:.1f}V{y + r:.1f}Q{x:.1f},{y:.1f} {x + r:.1f},{y:.1f}H{x + largura - r:.1f}'
-                f'Q{x + largura:.1f},{y:.1f} {x + largura:.1f},{y + r:.1f}V{baixo:.1f}Z" style="fill:{s.cor}">'
-                f"<title>{esc(s.nome)}, {esc(c)}: {esc(formatar(s.valores[i]))} {esc(unidade)}</title></path>"
-            )  # fmt: skip
-            corpo.append(f'<text class="v" x="{x + largura / 2:.1f}" y="{y - 6:.1f}" text-anchor="middle">{esc(formatar(s.valores[i]))}</text>')
-    return moldura(titulo, subtitulo, corpo)
-
-
-def rotulo_ms(v: float) -> str:
-    return "0" if v == 0 else numero(v, 1 if v >= 1 else 2)
-
-
-def figuras(grade: Dados, reais: Dados) -> Dict[str, str]:
-    cat = [str(n) for n in MODULOS_POR_PACOTE]
-
-    def por_modulo(rota: str, conjunto: int) -> List[float]:
-        return [chave_grade(grade, "padrao", conjunto, 1, n)[rota].bytes_autenticacao / n for n in MODULOS_POR_PACOTE]
-
-    cores = {"pacote": "var(--c1)", "assinado": "var(--c2)"}
-    curto_rota = {"pacote": "pacote", "assinado": "módulo"}
-    bytes_series = [
-        Serie(f"{NOME_DA_ROTA[r]} · ML-DSA-{c}", f"{curto_rota[r]} ({c})", por_modulo(r, c), cores[r], c == 87)
-        for c in (44, 87) for r in ROTAS
-    ]
-
-    def tempo(rota: str, conjunto: int, n: int) -> List[float]:
-        return [mediana(chave_grade(grade, "padrao", conjunto, p, n)[rota]) / 1000 for p in PACOTES]
-
-    def series_tempo(n: int) -> List[Serie]:
-        return [
-            Serie(f"{NOME_DA_ROTA[r]} · ML-DSA-{c}", f"{curto_rota[r]} ({c})", tempo(r, c, n), cores[r], c == 87)
-            for c in (44, 87) for r in ROTAS
-        ]
-
-    reais_ord = reais_ordenados(reais)
-    nomes = [NOME_REAL[c[4]] for c, _ in reais_ord]
-    return {
-        "comparacao-painel.svg": grafico_painel_duplo(
-            "Manifesto por pacote × assinatura por módulo",
-            "Variante padrão; mediana de 30 rodadas no tempo complementar (ponto de equilíbrio em n = 2 módulos)",
-            cat, "módulos por pacote", bytes_series, lambda v: milhar(int(round(v))), "bytes/módulo",
-            "(a) Bytes de autenticação por módulo",
-            [str(p) for p in PACOTES], "pacotes (10 módulos cada)", series_tempo(10), rotulo_ms, "ms",
-            "(b) Tempo complementar (10 módulos/pacote)",
-        ),
-        "bytes-por-modulo.svg": grafico_linhas(
-            "Bytes de autenticação por módulo", "Autenticação complementar de um pacote, dividida pelos seus módulos",
-            cat, "módulos por pacote", bytes_series, lambda v: milhar(int(round(v))), "bytes por módulo"),
-        "tempo-10-modulos.svg": grafico_linhas(
-            "Tempo do trecho complementar, pacotes de 10 módulos", "Mediana de 30 rodadas, variante padrão",
-            [str(p) for p in PACOTES], "pacotes", series_tempo(10), rotulo_ms, "ms"),
-        "tempo-1-modulo.svg": grafico_linhas(
-            "Tempo do trecho complementar, pacotes de 1 módulo", "Mediana de 30 rodadas, variante padrão",
-            [str(p) for p in PACOTES], "pacotes", series_tempo(1), rotulo_ms, "ms"),
-        "pacotes-reais-bytes.svg": grafico_barras(
-            "Pacotes reais do Ubuntu: bytes de autenticação", "ML-DSA-44, variante padrão", nomes,
-            [Serie(NOME_DA_ROTA[r], curto_rota[r], [g[r].bytes_autenticacao for _, g in reais_ord], cores[r]) for r in ROTAS],
-            lambda v: milhar(int(round(v))), "bytes"),
-        "pacotes-reais-tempo.svg": grafico_barras(
-            "Pacotes reais do Ubuntu: tempo do trecho complementar", "Mediana de 30 rodadas, ML-DSA-44, variante padrão", nomes,
-            [Serie(NOME_DA_ROTA[r], curto_rota[r], [mediana(g[r]) / 1000 for _, g in reais_ord], cores[r]) for r in ROTAS],
-            lambda v: numero(v, 1), "ms"),
-    }
-
-
 # --- Documento ---------------------------------------------------------------------------------
 
 
@@ -520,8 +290,6 @@ def documento(grade: Dados, cargas: Dados, reais: Dados, amb_grade: str, amb_rea
         "comprovante no estado); a rota **por módulo** usa uma declaração `AMMS` assinada e verificada para cada módulo. "
         f"Os dados sintéticos e mistos são da especificação v2 em {amb_grade}.",
         "",
-        "![Comparação geral: bytes por módulo e tempo complementar](figuras/comparacao-painel.svg)",
-        "",
         "## Ponto de equilíbrio e bytes de autenticação",
         "",
         "Os bytes somam manifestos e provas na rota por pacote contra declarações assinadas na rota por módulo "
@@ -539,16 +307,10 @@ def documento(grade: Dados, cargas: Dados, reais: Dados, amb_grade: str, amb_rea
         "",
         *tabela_bytes(grade),
         "",
-        "![Bytes de autenticação por módulo](figuras/bytes-por-modulo.svg)",
-        "",
         "## Tempo do trecho complementar",
         "",
         "Mediana das 30 rodadas e, entre parênteses, o intervalo interquartil (Q1–Q3). A razão é o tempo por módulo "
         "dividido pelo tempo por pacote, nas medianas, sempre com duas casas decimais.",
-        "",
-        "![Tempo com pacotes de 10 módulos](figuras/tempo-10-modulos.svg)",
-        "",
-        "![Tempo com pacotes de 1 módulo](figuras/tempo-1-modulo.svg)",
     ]
     for conjunto in CONJUNTOS:
         secoes += ["", f"### ML-DSA-{conjunto}, variante padrão", "", *tabela_tempo(grade, conjunto)]
@@ -573,10 +335,6 @@ def documento(grade: Dados, cargas: Dados, reais: Dados, amb_grade: str, amb_rea
         "não está em economizar frações de milissegundo na verificação, mas na camada de autorização por componente/nome "
         "ELF, admissão pré-carga, anti-rollback, defesa contra congelamento, revogação monotônica e na redução de "
         "assinaturas no HSM da distribuição (1 por versão de pacote).",
-        "",
-        "![Bytes de autenticação nos pacotes reais](figuras/pacotes-reais-bytes.svg)",
-        "",
-        "![Tempo nos pacotes reais](figuras/pacotes-reais-tempo.svg)",
         "",
         "## Memória e estado",
         "",
@@ -610,10 +368,7 @@ def main() -> int:
     print(texto)
     if "--gravar" in sys.argv[1:]:
         SAIDA.write_text(texto, encoding="utf-8")
-        FIGURAS.mkdir(exist_ok=True)
-        for nome, svg in figuras(grade, reais).items():
-            (FIGURAS / nome).write_text(svg, encoding="utf-8")
-        print(f"gravado em {SAIDA.relative_to(RAIZ_DO_REPOSITORIO)} e docs/figuras/")
+        print(f"gravado em {SAIDA.relative_to(RAIZ_DO_REPOSITORIO)}")
     return 0
 
 

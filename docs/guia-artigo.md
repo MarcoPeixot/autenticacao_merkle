@@ -35,14 +35,17 @@ Overleaf, mantendo 100% de coerência com o código e os dados deste repositóri
 > C11 coincide byte a byte com o patch v5 na rota principal (76 raízes, 23.154
 > provas), passa em 126 passos diferenciais contra o modelo em Python e acusa
 > 37 de 38 mutações (sendo a única sobrevivente uma guarda provadamente
-> redundante). Em medições pareadas contra assinatura individual por módulo, a
-> rota por pacote atinge o ponto de equilíbrio a partir de 2 módulos por pacote
-> (1,97× menos bytes em ML-DSA-44; até 6,67× com 10 módulos) e reduz o trabalho
-> da infraestrutura de assinatura da distribuição a uma única chamada ao HSM
-> por versão de pacote; em pacotes reais com binários de dezenas de megabytes
+> redundante). Em medições pareadas contra assinatura individual por módulo em
+> Linux `x86_64` (Debian 13, Intel Xeon Platinum 8573C, OpenSSL 3.5.10), a rota
+> por pacote atinge o ponto de equilíbrio a partir de 2 módulos por pacote
+> (1,97× menos bytes e 1,86× menos tempo em ML-DSA-44; até 6,67× / 6,00× com 10
+> módulos e 7,88× / 7,30× em ML-DSA-87) e reduz o trabalho da infraestrutura de
+> assinatura da distribuição a uma única chamada ao HSM por versão de pacote;
+> em pacotes reais do Ubuntu 26.04 com binários de dezenas de megabytes
 > (NVIDIA + ZFS, 36,45 MB), o tempo de verificação é dominado pelo SHA-256 dos
-> binários (~22 ms), evidenciando que o principal ganho prático reside na
-> governança de autorização, estado, revogação e no pipeline de assinatura.
+> binários (~26,6 ms, razão 1,02×), evidenciando que o principal ganho prático
+> reside na governança de autorização, estado, revogação e no pipeline de
+> assinatura.
 
 ---
 
@@ -169,36 +172,37 @@ Pontos-chave que o orientador pediu para destacar no texto:
 
 ---
 
-## 5. Experimentos, Figura 1 e repetição em x86_64
+## 5. Experimentos, Figura 1 e medições definitivas em Linux `x86_64`
 
-1. **Consistência numérica (adeus `0,9` vs. `0,94`):** todas as razões em
+1. **Ambiente unificado (mesmo hardware no artigo e no `README.md`):**
+   - **Máquina:** Intel Xeon Platinum 8573C (`x86_64`, Linux, Ubuntu 26.04.1 LTS, 4 vCPUs);
+   - **Container de execução:** Debian GNU/Linux 13 (*trixie*), `x86_64`;
+   - **Compilador e biblioteca criptográfica:** `gcc (Debian 14.2.0-19) 14.2.0`, `OpenSSL 3.5.10 1 Dec 2026`;
+   - **Microbenchmark ML-DSA (`docs/ml-dsa.md`, 30 rodadas, mediana e Q1–Q3):**
+     - ML-DSA-44: gerar `103,8 (102,7–105,5) µs`, assinar `556,6 (537,1–579,6) µs`, verificar `112,3 (111,9–112,8) µs`;
+     - ML-DSA-65: gerar `185,2 (183,6–186,3) µs`, assinar `895,5 (865,7–964,7) µs`, verificar `172,6 (171,8–173,3) µs`;
+     - ML-DSA-87: gerar `256,4 (254,4–258,3) µs`, assinar `1.079,2 (1.027,0–1.104,8) µs`, verificar `270,6 (269,4–271,6) µs`.
+2. **Consistência numérica (adeus `0,9` vs. `0,94`):** todas as razões em
    [`docs/benchmark.md`](benchmark.md) usam agora **2 casas decimais** tanto
    nas tabelas quanto no texto.
-2. **Dispersão nas tabelas:** todas as células de tempo em
+3. **Dispersão nas tabelas:** todas as células de tempo em
    [`docs/benchmark.md`](benchmark.md) já trazem `mediana (Q1–Q3)` das 30
    rodadas — levar o formato `mediana (Q1–Q3)` diretamente para as tabelas do
    artigo.
-3. **Ponto de equilíbrio explícito:** destacar que em $n = 1$ módulo por pacote
-   as rotas empatam em bytes (`1,00×`) e a assinatura direta tem leve vantagem
-   no tempo (`0,97×` em 16 pacotes ML-DSA-44 na spec v2); o ganho começa em
-   **$n = 2$ módulos por pacote** (`1,97×` em bytes, `1,83×` em tempo) e cresce
-   até `6,67×` (bytes) / `5,86×` (tempo) com 10 módulos (e `7,88×` / `7,13×` em
-   ML-DSA-87).
-4. **Figura 1 sem sobreposição de rótulos:** usar
-   [`docs/figuras/comparacao-painel.svg`](figuras/comparacao-painel.svg) (ou os
-   SVGs individuais atualizados), que impõem separação mínima de 22 px com
-   linhas-guia entre a ponta de cada curva e o rótulo, validada automaticamente
-   pelo teste `test_figuras_sao_svg_validos_sem_sobreposicao_de_rotulos`.
-5. **Coleta definitiva em `x86_64` (ação necessária em máquina Linux `x86_64` ou GitHub Actions):**
-   - Os dados sintéticos/mistos atuais em `bench/dados/` foram medidos no
-     verificador v2 em `arm64` (macOS, Apple Clang 17, OpenSSL 3.6.5), e os
-     pacotes reais do Ubuntu ainda estão da rodada anterior em `aarch64` (Debian 13).
-   - Para obter números definitivos em **Linux `x86_64` nativo** (e garantir
-     que o hardware reportado no artigo e no `README.md` seja 100% idêntico!),
-     basta acionar o workflow [`.github/workflows/benchmark-x86_64.yml`](../.github/workflows/benchmark-x86_64.yml)
-     no GitHub Actions (ou executar os comandos de [`bench/README.md`](../bench/README.md)
-     em um PC/VM Linux `x86_64`), baixar o artefato `benchmark-x86_64` e
-     substituir `bench/dados/`, `docs/benchmark.md` e `docs/figuras/`.
+4. **Ponto de equilíbrio explícito (spec v2, Debian 13 `x86_64`, 16 pacotes):**
+   - **$n = 1$ módulo por pacote:** empate em bytes (`1,00×`, `2.562` vs. `2.565 B` em ML-DSA-44) e leve vantagem da assinatura direta no tempo (`0,98×`: `1,99 (1,98–1,99)` vs. `1,94 (1,93–1,94) ms`), pois a rota por pacote também executa a prova de 1 nível e o comprovante no estado;
+   - **$n = 2$ módulos por pacote (ponto de equilíbrio):** a rota por pacote já economiza quase metade dos bytes (`1,97×`) e do tempo (`1,86×`: `2,08 (2,07–2,11)` vs. `3,87 (3,86–3,88) ms` em ML-DSA-44; `1,91×` em ML-DSA-87);
+   - **$n = 10$ módulos por pacote:** atinge `6,67×` em bytes e `6,00×` em tempo em ML-DSA-44 (`3,29 (3,28–3,33)` vs. `19,72 (19,67–19,81) ms`) e `7,88×` / `7,30×` em ML-DSA-87 (`6,21 (6,20–6,24)` vs. `45,31 (45,21–45,40) ms`).
+   - **Endereços nos nós internos (`0x04`):** razão mediana exatamente `1,00` (`0,96–1,01` por pacote, `0,95–1,02` por módulo nas 60 configurações).
+   - **Pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, spec v2 em `x86_64`, ML-DSA-44, 6.901 `nomes_principais` em `AMPO` v2):**
+     - **IPU6** (`14` módulos, `0,81 MB`): `4.374` vs. `35.910 B` (`8,21×`), `3,98 (3,97–3,99)` vs. `5,50 (5,48–5,52) ms` (`1,38×`; inclui a leitura da lista de 6.901 nomes principais em `AMPO` v2 nas duas rotas);
+     - **NVIDIA + ZFS** (`5+2` módulos, `36,45 MB`): `5.624` vs. `17.955 B` (`3,19×`), `26,60 (26,55–26,71)` vs. `27,21 (27,13–27,28) ms` (`1,02×`);
+     - **IPU6 + NVIDIA + ZFS** (`14+5+2` módulos, `37,26 MB`): `9.998` vs. `53.865 B` (`5,39×`), `30,55 (30,45–30,60)` vs. `32,66 (32,59–32,80) ms` (`1,07×`).
+5. **Figura 1 (artigo):** montar externamente em `matplotlib` a partir dos
+   dados brutos de `bench/dados/grade-completa.csv` e `bench/dados/pacotes-reais.csv`,
+   garantindo espaçamento vertical nos rótulos do painel direito para eliminar
+   a sobreposição apontada na Sprint 3 (o repositório mantém apenas os dados
+   brutos e os scripts de medição/tabelas, sem imagens geradas).
 
 ---
 
@@ -250,6 +254,6 @@ substituir por:
 | Kelsey–Schneier em mensagens longas + revisão SPR vs. CR + EUF-CMA vs. SUF-CMA | `docs/argumento-de-seguranca.md` + `docs/conta-multialvo.md` | Concluído |
 | Explicar mutação sobrevivente (`zero folhas`) e regra sem ataque (`R4`) | `docs/argumento-de-seguranca.md`, `docs/mutacoes-do-verificador.md`, `docs/variantes-varias-raizes.md` | Concluído |
 | Separar desenho S2 (divisão igual) do desenho atual + README sem diário | `historico/s2/`, `tools/benchmark.py`, `docs/benchmark.md`, `README.md` | Concluído |
-| Consistência de arredondamento (`0,9` vs. `0,94`), dispersão e Figura 1 sem sobreposição | `tools/tabelas_benchmark.py`, `docs/figuras/comparacao-painel.svg`, teste automatizado de sobreposição | Concluído |
-| Repetir medições em hardware Linux `x86_64` | Workflow `.github/workflows/benchmark-x86_64.yml` + `bench/README.md` prontos (rodar em runner/PC `x86_64`) | Pronto p/ rodar em `x86_64` |
+| Consistência de arredondamento (`0,9` vs. `0,94`), dispersão nas tabelas e remoção de SVGs | `tools/tabelas_benchmark.py`, `docs/benchmark.md`, `bench/dados/*.csv` (figuras do artigo feitas separadamente com `matplotlib`) | Concluído |
+| Repetir medições em hardware Linux `x86_64` | `bench/dados/*.csv`, `docs/benchmark.md`, `docs/ml-dsa.md`, `docs/comparacao-com-patch.md`, `docs/mutacoes-do-verificador.md` (Intel Xeon Platinum 8573C, Debian 13 `x86_64`) | Concluído |
 | Substituir Seção 7 por Limitações e Conclusão no artigo | Seção 6 deste guia pronta para colar no artigo | Pronto p/ colar no artigo |

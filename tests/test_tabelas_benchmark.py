@@ -1,8 +1,7 @@
-"""Tabelas e gráficos do benchmark (``tools/tabelas_benchmark.py``), conferidos contra ``bench/dados/``."""
+"""Tabelas do benchmark (``tools/tabelas_benchmark.py``), conferidas contra ``bench/dados/``."""
 
 import tempfile
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from tools import tabelas_benchmark as t
@@ -72,39 +71,18 @@ class Saidas(unittest.TestCase):
     def setUpClass(cls):
         cls.grade, cls.cargas, cls.reais, cls.amb_grade, cls.amb_reais = t.carregar()
 
-    def test_documento_e_figuras_estao_em_dia_com_o_gerador(self):
+    def test_documento_esta_em_dia_com_o_gerador(self):
         aviso = "rode: python3 -m tools.tabelas_benchmark --gravar"
         self.assertEqual(
             t.SAIDA.read_text(encoding="utf-8"),
             t.documento(self.grade, self.cargas, self.reais, self.amb_grade, self.amb_reais),
             aviso,
         )
-        for nome, svg in t.figuras(self.grade, self.reais).items():
-            self.assertEqual((t.FIGURAS / nome).read_text(encoding="utf-8"), svg, f"{nome}: {aviso}")
 
-    def test_figuras_sao_svg_validos_sem_sobreposicao_de_rotulos(self):
-        for nome, svg in t.figuras(self.grade, self.reais).items():
-            with self.subTest(figura=nome):
-                raiz = ET.fromstring(svg)
-                self.assertTrue(raiz.tag.endswith("svg"))
-                dicas = [e for e in raiz.iter() if e.tag.endswith("title")]
-                self.assertGreater(len(dicas), 6)
-                # Verifica que rótulos de fim de curva na mesma coluna x não se sobrepõem (>= 20px).
-                por_x = {}
-                for elem in raiz.iter():
-                    if elem.tag.endswith("text") and "rotulo-serie" in elem.attrib.get("class", ""):
-                        x = float(elem.attrib["x"])
-                        y = float(elem.attrib["y"])
-                        por_x.setdefault(round(x), []).append(y)
-                for x, ys in por_x.items():
-                    ys.sort()
-                    for a, b in zip(ys, ys[1:]):
-                        self.assertGreaterEqual(b - a, 20.0, f"{nome} x={x}: rótulos sobrepostos ({a} vs {b})")
-
-    def test_documento_cita_cada_figura_que_existe(self):
+    def test_documento_nao_embute_imagens_geradas(self):
         texto = t.SAIDA.read_text(encoding="utf-8")
-        for nome in t.figuras(self.grade, self.reais):
-            self.assertIn(f"figuras/{nome}", texto)
+        self.assertNotIn(".svg", texto)
+        self.assertNotIn("![", texto)
 
 
 if __name__ == "__main__":

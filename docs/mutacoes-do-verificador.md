@@ -1,6 +1,6 @@
 # Mutações do verificador em C: resultado bruto
 
-Gerado por `python3 -m tools.mutar_verificador --local --gravar` (no host (`--local`)). Cada linha tira uma checagem do verificador numa cópia do repositório e roda `make -C verifier test`. A leitura está em `docs/argumento-de-seguranca.md`.
+Gerado por `python3 -m tools.mutar_verificador --gravar` (no Debian 13 (Docker)). Cada linha tira uma checagem do verificador numa cópia do repositório e roda `make -C verifier test`. A leitura está em `docs/argumento-de-seguranca.md`.
 
 A coluna "Sem a checagem" diz se o ataque do caso que mudou passa (o verificador aceita) ou se outra regra ainda o recusa, com o motivo que aparece na coluna da direita.
 

@@ -65,27 +65,26 @@ As regras são numeradas na exata ordem de aplicação ([`spec/README.md`](spec/
 | --- | --- | --- |
 | Compatibilidade com patch v5 | 76/76 raízes e 23.154/23.154 provas idênticas byte a byte; 100/100 vetores | [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) |
 | Teste diferencial C × Python | 100 vetores de raiz única + 126 passos de várias raízes (18 motivos, 5 comandos, ML-DSA-44/65/87, 2 compilações) com decisão, estado e contagem ML-DSA idênticos | [`vectors/varias-raizes.json`](vectors/varias-raizes.json) |
-| Testes integrados do C (UBSan) | 413 checagens (incluindo ataque `ext4`, divergência `this_module`, 6 bits de admissão, `registrar`, expiração e equivalência pareada) | [`tools/testar_mrauth.py`](tools/testar_mrauth.py) |
+| Testes integrados do C (ASan/UBSan) | 413 checagens (incluindo ataque `ext4`, divergência `this_module`, 6 bits de admissão, `registrar`, expiração e equivalência pareada) | [`tools/testar_mrauth.py`](tools/testar_mrauth.py) |
 | Mutações do verificador em C | **37 de 38 acusadas** (32 deixam ataque passar, 5 defesa em profundidade); única sobrevivente (`zero folhas`) é redundante por profundidade/posição | [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md) |
 | Ataques contra variantes | Versão completa recusa **16 de 16** ataques; extensão mínima deixa passar 8; desligar R4 não deixa passar nenhum (coberto por R5) | [`docs/variantes-varias-raizes.md`](docs/variantes-varias-raizes.md) |
 | Multi-alvo e Kelsey–Schneier | 1 alvo útil intra-árvore; ganho $k$ entre árvores no patch eliminado por `árvore` na folha `0x03`; módulos de ~32 MB perdem ~18 bits na folha SHA-256 ($2^{238}$ clássico) | [`docs/conta-multialvo.md`](docs/conta-multialvo.md) |
 
 ### Benchmark pareado (manifesto por pacote × assinatura por módulo)
 
-Com árvore principal fixa (4.230 módulos) e regras idênticas R2–R8 nas duas
-rotas (spec v2, 30 rodadas por rota; dados completos e dispersão Q1–Q3 em
-[`docs/benchmark.md`](docs/benchmark.md)):
+Medido em **Linux `x86_64` nativo** (Intel Xeon Platinum 8573C, container Debian GNU/Linux 13 *trixie*, GCC 14.2.0, OpenSSL 3.5.10 — mesmo ambiente usado em [`docs/ml-dsa.md`](docs/ml-dsa.md), [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) e [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md)). Com árvore principal fixa (4.230 módulos) e regras idênticas R2–R8 nas duas rotas (spec v2, 30 rodadas por rota; tabelas completas com mediana e Q1–Q3 em [`docs/benchmark.md`](docs/benchmark.md)):
 
-| Módulos por pacote | ML-DSA-44 (pacote / módulo) | Razão bytes | ML-DSA-87 (pacote / módulo) | Razão bytes |
+| Módulos/pacote | ML-DSA-44 bytes (pacote / módulo, razão) | ML-DSA-44 tempo em 16 pacotes (ms, razão) | ML-DSA-87 bytes (pacote / módulo, razão) | ML-DSA-87 tempo em 16 pacotes (ms, razão) |
 | ---: | ---: | ---: | ---: | ---: |
-| 1 | 2.562 / 2.565 B | 1,00 | 4.769 / 4.772 B | 1,00 |
-| 2 *(equilíbrio)* | 2.598 / 5.130 B | 1,97 | 4.805 / 9.544 B | 1,99 |
-| 5 | 3.026 / 12.825 B | 4,24 | 5.233 / 23.860 B | 4,56 |
-| 10 | 3.846 / 25.650 B | 6,67 | 6.053 / 47.720 B | 7,88 |
+| 1 | 2.562 / 2.565 B (`1,00`) | 1,99 / 1,94 (`0,98`) | 4.769 / 4.772 B (`1,00`) | 4,59 / 4,48 (`0,98`) |
+| 2 *(equilíbrio)* | 2.598 / 5.130 B (`1,97`) | 2,08 / 3,87 (`1,86`) | 4.805 / 9.544 B (`1,99`) | 4,71 / 8,99 (`1,91`) |
+| 5 | 3.026 / 12.825 B (`4,24`) | 2,46 / 9,77 (`3,97`) | 5.233 / 23.860 B (`4,56`) | 5,21 / 22,52 (`4,32`) |
+| 10 | 3.846 / 25.650 B (`6,67`) | 3,29 / 19,72 (`6,00`) | 6.053 / 47.720 B (`7,88`) | 6,21 / 45,31 (`7,30`) |
 
-Nos pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, ML-DSA-44):
-- **IPU6** (14 módulos, 0,81 MB): 4.366 B vs. 35.798 B; 0,71 ms vs. 2,17 ms (3,06×);
-- **NVIDIA + ZFS** (5 + 2 módulos, 36,45 MB): 5.608 B vs. 17.899 B; 21,82 ms vs. 22,54 ms (1,03×) — o tempo é dominado pelo SHA-256 dos binários, reforçando que o ganho central em pacotes reais está na camada de autorização/estado/revogação e na redução para 1 assinatura no HSM por versão de pacote.
+Nos pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, spec v2 em Debian 13 `x86_64`, ML-DSA-44, 6.901 módulos na árvore principal):
+- **IPU6** (14 módulos, 0,81 MB): 4.374 B vs. 35.910 B (`8,21×`); 3,98 (3,97–3,99) ms vs. 5,50 (5,48–5,52) ms (`1,38×`);
+- **NVIDIA + ZFS** (5 + 2 módulos, 36,45 MB): 5.624 B vs. 17.955 B (`3,19×`); 26,60 (26,55–26,71) ms vs. 27,21 (27,13–27,28) ms (`1,02×`) — o tempo é dominado pelo SHA-256 dos binários, reforçando que o ganho central em pacotes reais está na camada de autorização/estado/revogação e na redução para 1 assinatura no HSM por versão de pacote;
+- **IPU6 + NVIDIA + ZFS** (14 + 5 + 2 módulos, 37,26 MB): 9.998 B vs. 53.865 B (`5,39×`); 30,55 (30,45–30,60) ms vs. 32,66 (32,59–32,80) ms (`1,07×`).
 
 ## Estrutura do repositório
 
@@ -94,11 +93,11 @@ Nos pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, ML-DSA-44):
 | [`spec/README.md`](spec/README.md) | Especificação binária e regras R1–R8 em ordem de aplicação |
 | [`verifier/`](verifier/README.md) | Verificador em C11 (`merkle.c`, `mrauth.c`, `formatos.c`, `elf.c`, `arquivos.c`, `main.c`) |
 | [`ref/`](ref/) | Modelo de referência em Python (`merkle.py`, `varias_raizes.py`, `elf_modulo.py`) |
-| [`docs/`](docs/) | Modelo de ameaças, formalização com lemas e jogos, análise multi-alvo/Kelsey–Schneier, TUF/Uptane/SBAT, ecossistema/LPC 2026/`depmod`, mutações, variantes, benchmark e figuras SVG |
+| [`docs/`](docs/) | Modelo de ameaças, formalização com lemas e jogos, análise multi-alvo/Kelsey–Schneier, TUF/Uptane/SBAT, ecossistema/LPC 2026/`depmod`, mutações, variantes e benchmark |
 | [`bench/`](bench/README.md) | Medidor em C (`medir.c`), dados brutos atuais (`bench/dados/`) e tamanhos |
 | [`vectors/`](vectors/README.md) | Vetores compartilhados de raiz única e várias raízes |
 | [`patch-v5/`](patch-v5/README.md) | Arquivos originais do patch v5 usados na comparação byte a byte |
-| [`tools/`](tools/) | Scripts de benchmark, tabelas/figuras, mutações, testes diferenciais e corpus Ubuntu |
+| [`tools/`](tools/) | Scripts de benchmark, tabelas, mutações, testes diferenciais e corpus Ubuntu |
 | [`tests/`](tests/) | Suíte de testes unitários em Python |
 | [`historico/s2/`](historico/s2/README.md) | Desenho experimental antigo da S2 (divisão igual entre árvores), separado do desenho atual |
 | [`.github/workflows/benchmark-x86_64.yml`](.github/workflows/benchmark-x86_64.yml) | Workflow para coletar medições nativas em Linux `x86_64` |

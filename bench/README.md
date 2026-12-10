@@ -48,7 +48,7 @@ cat /tmp/ipu6.csv > bench/dados/pacotes-reais.csv
 tail -n +2 /tmp/nvidia-zfs.csv >> bench/dados/pacotes-reais.csv
 tail -n +2 /tmp/todos.csv >> bench/dados/pacotes-reais.csv
 
-# Regenerar docs/benchmark.md e docs/figuras/
+# Regenerar docs/benchmark.md (tabelas)
 python3 -m tools.tabelas_benchmark --gravar
 ```
 
