@@ -49,8 +49,9 @@ class VetoresVariasRaizes(unittest.TestCase):
         motivos = Counter(p["esperado"].split()[0] for c in self.dados["cenarios"] for p in c["passos"])
         esperados = {
             vr.OK, vr.ENOPKG, vr.ENOKEY, vr.FORMATO_INVALIDO, vr.POSICAO_INVALIDA, vr.AUTORIDADE_NAO_AUTORIZADA,
-            vr.ASSINATURA_INVALIDA, vr.KERNEL_INCOMPATIVEL, vr.COMPONENTE_NAO_AUTORIZADO, vr.PERMISSAO_NEGADA,
-            vr.ROLLBACK, vr.REVOGADO, vr.REVOGACAO_REGRESSIVA, vr.ESTADO_EXISTENTE,
+            vr.ASSINATURA_INVALIDA, vr.KERNEL_INCOMPATIVEL, vr.RELOGIO_REGRESSIVO, vr.REVOGACAO_EXPIRADA,
+            vr.MANIFESTO_EXPIRADO, vr.COMPONENTE_NAO_AUTORIZADO, vr.NOME_MODULO_NAO_AUTORIZADO,
+            vr.PERMISSAO_NEGADA, vr.ROLLBACK, vr.REVOGADO, vr.REVOGACAO_REGRESSIVA, vr.ESTADO_EXISTENTE,
         }
         self.assertEqual(set(motivos), esperados)
 
@@ -63,13 +64,13 @@ class VetoresVariasRaizes(unittest.TestCase):
             nomes = [p["nome"] for p in cenario["passos"]]
             self.assertEqual(len(nomes), len(set(nomes)), cenario["nome"])
 
-    def test_estado_passa_do_formato_1_ao_2_e_comprovante_evita_a_segunda_conferencia(self):
+    def test_registrar_e_comprovante_evitam_nova_conferencia_ml_dsa(self):
         cenario = self.dados["cenarios"][0]
         passos = {passo["nome"]: (estado, conferencias) for passo, _, estado, conferencias in self.reproduzir(cenario)}
-        self.assertEqual(passos["linha de base aceita"][0][4], 1)
-        self.assertEqual(passos["manifesto aceito"][0][4], 2)
-        self.assertEqual(passos["manifesto aceito"][1], 1)
-        self.assertEqual(passos["mesmo manifesto, comprovante reaproveitado"][1], 0)
+        self.assertEqual(passos["tabela inicial"][0][4], 3)
+        self.assertEqual(passos["registrar manifesto v2 na instalação"][1], 1)
+        self.assertEqual(passos["primeiro módulo após registrar reaproveita comprovante"][1], 0)
+        self.assertEqual(passos["segundo módulo reaproveita comprovante"][1], 0)
         self.assertEqual(passos["chave trocada na política"][1], 1)
 
 

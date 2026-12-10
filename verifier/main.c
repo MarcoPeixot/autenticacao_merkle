@@ -24,7 +24,11 @@ static const char *const motivos[] = {
     [MERKLE_AUTORIDADE_NAO_AUTORIZADA] = "AUTORIDADE_NAO_AUTORIZADA",
     [MERKLE_ASSINATURA_INVALIDA] = "ASSINATURA_INVALIDA",
     [MERKLE_KERNEL_INCOMPATIVEL] = "KERNEL_INCOMPATIVEL",
+    [MERKLE_RELOGIO_REGRESSIVO] = "RELOGIO_REGRESSIVO",
+    [MERKLE_REVOGACAO_EXPIRADA] = "REVOGACAO_EXPIRADA",
+    [MERKLE_MANIFESTO_EXPIRADO] = "MANIFESTO_EXPIRADO",
     [MERKLE_COMPONENTE_NAO_AUTORIZADO] = "COMPONENTE_NAO_AUTORIZADO",
+    [MERKLE_NOME_MODULO_NAO_AUTORIZADO] = "NOME_MODULO_NAO_AUTORIZADO",
     [MERKLE_PERMISSAO_NEGADA] = "PERMISSAO_NEGADA",
     [MERKLE_ROLLBACK] = "ROLLBACK",
     [MERKLE_REVOGADO] = "REVOGADO",
@@ -164,8 +168,12 @@ static int imprimir_decisao(struct decisao_mrauth decisao, bool tem_raiz)
 static int verificar_com_arquivos(char **argv, bool com_prova)
 {
     size_t tamanho_kernel;
-    uint64_t componente = 0, geracao = 0;
+    uint64_t componente = 0, geracao = 0, agora = 0, contexto = 0;
+    const int idx_agora = com_prova ? 10 : 7;
+    const int idx_contexto = com_prova ? 11 : 8;
     if (!decodificar_hex(argv[4], &tamanho_kernel) || tamanho_kernel != HASH_BYTES ||
+        !ler_decimal(argv[idx_agora], UINT64_MAX, &agora) ||
+        !ler_decimal(argv[idx_contexto], UINT8_MAX, &contexto) ||
         (com_prova && (!ler_decimal(argv[6], UINT32_MAX, &componente) ||
                        !ler_decimal(argv[7], UINT64_MAX, &geracao))))
         return imprimir_decisao((struct decisao_mrauth){ .motivo = MERKLE_FORMATO_INVALIDO }, com_prova);
@@ -182,11 +190,13 @@ static int verificar_com_arquivos(char **argv, bool com_prova)
                 .kernel = (const unsigned char *)argv[4],
                 .manifesto = bytes_de(&objeto), .modulo = bytes_de(&modulo), .prova = bytes_de(&prova),
                 .componente = (uint32_t)componente, .geracao = geracao,
+                .agora = agora, .contexto_carga = (uint8_t)contexto,
             };
             decisao = com_prova
                 ? verificar_complementar(bytes_de(&politica), bytes_de(&estado), &entrada, &novo)
                 : verificar_modulo_assinado(bytes_de(&politica), bytes_de(&estado), entrada.kernel,
-                                           bytes_de(&objeto), bytes_de(&modulo), &novo);
+                                            bytes_de(&objeto), bytes_de(&modulo), agora,
+                                            (uint8_t)contexto, &novo);
             if (novo.dados && !gravar_estado(argv[3], &novo))
                 decisao.motivo = MERKLE_ERRO_PERSISTENCIA;
         }
@@ -202,19 +212,53 @@ static int verificar_com_arquivos(char **argv, bool com_prova)
     return imprimir_decisao(decisao, com_prova);
 }
 
+static int registrar_com_arquivos(char **argv)
+{
+    size_t tamanho_kernel;
+    uint64_t agora = 0;
+    if (!decodificar_hex(argv[4], &tamanho_kernel) || tamanho_kernel != HASH_BYTES ||
+        !ler_decimal(argv[6], UINT64_MAX, &agora))
+        return imprimir_decisao((struct decisao_mrauth){ .motivo = MERKLE_FORMATO_INVALIDO }, true);
+
+    struct buffer politica = {0}, manifesto = {0}, estado = {0}, novo = {0};
+    struct decisao_mrauth decisao = { .motivo = MERKLE_ERRO_PERSISTENCIA };
+    int trava = -1;
+    if (ler_arquivo(argv[2], &politica) && ler_arquivo(argv[5], &manifesto)) {
+        trava = travar_estado(argv[3]);
+        if (trava >= 0 && ler_arquivo(argv[3], &estado)) {
+            decisao = registrar_manifesto(bytes_de(&politica), bytes_de(&estado),
+                                          (const unsigned char *)argv[4], bytes_de(&manifesto),
+                                          agora, &novo);
+            if (novo.dados && !gravar_estado(argv[3], &novo))
+                decisao.motivo = MERKLE_ERRO_PERSISTENCIA;
+        }
+    }
+    if (trava >= 0)
+        close(trava);
+    free(novo.dados);
+    free(estado.dados);
+    free(manifesto.dados);
+    free(politica.dados);
+    return imprimir_decisao(decisao, true);
+}
+
 static enum resultado_merkle provisionar(const char *caminho, struct bytes politica,
-                                         struct bytes tabela, struct buffer *novo)
+                                         struct bytes tabela, uint64_t agora, struct buffer *novo)
 {
     struct stat info;
     if (lstat(caminho, &info) == 0)
         return MERKLE_ESTADO_EXISTENTE;
     if (errno != ENOENT)
         return MERKLE_ERRO_PERSISTENCIA;
-    return iniciar_estado(politica, tabela, novo);
+    return iniciar_estado(politica, tabela, agora, novo);
 }
 
 static int gerenciar_estado(char **argv, bool iniciar)
 {
+    uint64_t agora = 0;
+    if (!ler_decimal(argv[5], UINT64_MAX, &agora))
+        return imprimir_decisao((struct decisao_mrauth){ .motivo = MERKLE_FORMATO_INVALIDO }, false);
+
     struct buffer politica = {0}, estado = {0}, tabela = {0}, novo = {0};
     enum resultado_merkle motivo = MERKLE_ERRO_PERSISTENCIA;
     int trava = -1;
@@ -222,9 +266,10 @@ static int gerenciar_estado(char **argv, bool iniciar)
         trava = travar_estado(argv[3]);
         if (trava >= 0) {
             if (iniciar)
-                motivo = provisionar(argv[3], bytes_de(&politica), bytes_de(&tabela), &novo);
+                motivo = provisionar(argv[3], bytes_de(&politica), bytes_de(&tabela), agora, &novo);
             else if (ler_arquivo(argv[3], &estado))
-                motivo = atualizar_revogacao(bytes_de(&politica), bytes_de(&estado), bytes_de(&tabela), &novo);
+                motivo = atualizar_revogacao(bytes_de(&politica), bytes_de(&estado),
+                                             bytes_de(&tabela), agora, &novo);
             if (novo.dados && !gravar_estado(argv[3], &novo))
                 motivo = MERKLE_ERRO_PERSISTENCIA;
         }
@@ -242,19 +287,22 @@ int main(int argc, char **argv)
 {
     if (argc == 1)
         return verificar_principais();
-    if (argc == 10 && strcmp(argv[1], "complementar") == 0)
+    if (argc == 12 && strcmp(argv[1], "complementar") == 0)
         return verificar_com_arquivos(argv, true);
-    if (argc == 7 && strcmp(argv[1], "modulo-assinado") == 0)
+    if (argc == 9 && strcmp(argv[1], "modulo-assinado") == 0)
         return verificar_com_arquivos(argv, false);
-    if (argc == 5) {
+    if (argc == 7 && strcmp(argv[1], "registrar") == 0)
+        return registrar_com_arquivos(argv);
+    if (argc == 6) {
         if (strcmp(argv[1], "iniciar") == 0)
             return gerenciar_estado(argv, true);
         if (strcmp(argv[1], "revogar") == 0)
             return gerenciar_estado(argv, false);
     }
-    fprintf(stderr, "Uso: %s [iniciar|revogar politica estado tabela]\n"
-                    "     %s complementar politica estado kernel_hex manifesto componente geracao modulo prova\n"
-                    "     %s modulo-assinado politica estado kernel_hex declaracao modulo\n",
-            argv[0], argv[0], argv[0]);
+    fprintf(stderr, "Uso: %s [iniciar|revogar politica estado tabela agora]\n"
+                    "     %s registrar politica estado kernel_hex manifesto agora\n"
+                    "     %s complementar politica estado kernel_hex manifesto componente geracao modulo prova agora contexto\n"
+                    "     %s modulo-assinado politica estado kernel_hex declaracao modulo agora contexto\n",
+            argv[0], argv[0], argv[0], argv[0]);
     return EXIT_FAILURE;
 }

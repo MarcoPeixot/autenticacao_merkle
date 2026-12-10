@@ -1,33 +1,20 @@
-"""Conjuntos de teste do benchmark: 128 a 8.192 módulos em 1, 4 e 16 raízes.
+"""Formatação dos objetos binários e tamanhos dos conjuntos do protocolo.
 
-Cada conjunto é dividido em árvores de mesmo tamanho, como na tabela de
-tamanhos de prova. A árvore 0 é a principal, no formato do patch, e a raiz
-dela vem da configuração íntegra. As outras são complementares, no formato de
-``spec/README.md``: folha com árvore, componente e geração, manifesto assinado
-com ML-DSA, política e tabela de revogação.
+Fornece os construtores determinísticos de árvores complementares, manifestos
+(``AMMF``), declarações da linha de base (``AMMS``), política local (``AMPO`` v2),
+tabela de revogação (``AMRV``), estado (``AMES`` v3) e assinador ML-DSA via
+OpenSSL 3.5+.
 
-- Cada árvore complementar ``i`` tem a autoridade ``i`` e o componente ``i``.
-  A autoridade só autoriza a própria árvore e o próprio componente.
-- Versão 1, geração 1 e permissão 1 em todas. A tabela de revogação inicial
-  exige geração mínima 1 de cada componente, então todos os módulos passam.
-- Os módulos são os de ``ref/exemplos.py``, com índice global: os mesmos bytes
-  da tabela de tamanhos de prova.
-- Variantes: ``padrao`` (manifesto formato 1, nó do patch) e ``enderecos``
-  (formato 2, nó com árvore, nível e índice).
-
-As chaves ML-DSA saem de sementes fixas e a assinatura é determinística, então
-os arquivos gerados são sempre os mesmos. São chaves de teste, não segredo.
+A tabela de tamanhos (``bench/conjuntos.csv`` e ``docs/conjuntos.md``) mede o
+desenho atual de pacotes complementares (1 a 16 pacotes de 1, 2, 5 e 10 módulos
+ELF sobre um kernel fixo de 4.230 módulos na árvore principal), comparando
+manifesto por pacote contra declaração assinada por módulo nos três conjuntos
+ML-DSA do FIPS 204.
 
 Uso, a partir da raiz do repositório:
 
-    python3 -m tools.conjuntos                # tabela de tamanhos no terminal
-    python3 -m tools.conjuntos --gravar       # grava bench/conjuntos.csv e docs/conjuntos.md
-    python3 -m tools.conjuntos --arquivos     # grava as entradas em bench/conjuntos/ (OpenSSL >= 3.5)
-
-A tabela não precisa de OpenSSL: as assinaturas têm tamanho fixo no FIPS 204.
-Para ``--arquivos``, o ``openssl`` vem da variável ``OPENSSL``, do PATH ou do
-Homebrew, nessa ordem. ``--saida``, ``--modulos``, ``--raizes``,
-``--variantes`` e ``--ml-dsa`` restringem ou mudam o destino.
+    python3 -m tools.conjuntos            # tabela de tamanhos no terminal
+    python3 -m tools.conjuntos --gravar   # grava bench/conjuntos.csv e docs/conjuntos.md
 """
 
 from __future__ import annotations
@@ -47,27 +34,40 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from ref.exemplos import modulos
+from ref.elf_modulo import ler_metadados_elf, montar_modulo_elf
 from ref.merkle import LeafHash, MerkleTree, Root, make_proof
+from ref.varias_raizes import (
+    ADM_CARGA_NORMAL,
+    DECLARACAO_MODULO_BYTES,
+    DECLARACAO_PACOTE_BYTES,
+    MANIFESTO_BYTES,
+    VERSAO_BYTES,
+    calcular_id_kernel,
+    codificar_lista_nomes,
+)
 from tools.medir_ml_dsa import FIPS_204
-from tools.tamanhos_de_prova import CONJUNTOS, RAIZES
 
 RAIZ_DO_REPOSITORIO = Path(__file__).resolve().parent.parent
 SAIDA_CSV = RAIZ_DO_REPOSITORIO / "bench" / "conjuntos.csv"
 SAIDA_MD = RAIZ_DO_REPOSITORIO / "docs" / "conjuntos.md"
-PASTA_ARQUIVOS = RAIZ_DO_REPOSITORIO / "bench" / "conjuntos"
 
 VARIANTES = {"padrao": 1, "enderecos": 2}  # nome -> formato do manifesto
 ML_DSA = (44, 65, 87)
+PACOTES = (1, 2, 4, 8, 16)
+MODULOS_POR_PACOTE = (1, 2, 5, 10)
+MODULOS_KERNEL_PADRAO = 4230
 
-KERNEL = hashlib.sha256(b"kernel do benchmark").digest()
+VERMAGIC_PADRAO = b"7.0.0-43-generic SMP preempt mod_unload modversions "
+BUILD_ID_PADRAO = hashlib.sha1(b"vmlinux build-id do benchmark").digest()
+KERNEL = calcular_id_kernel(VERMAGIC_PADRAO, BUILD_ID_PADRAO, 13, hashlib.sha256(b"raiz principal benchmark").digest())
+
 VERSAO = 1
 GERACAO = 1
-PERMISSOES = 1
+PERMISSOES = ADM_CARGA_NORMAL
 VERSAO_DA_REVOGACAO = 1
-
-MANIFESTO_BYTES = 98  # campos assinados do manifesto
-VERSAO_BYTES = 44  # registro de versão no estado: árvore, versão e SHA-256 do manifesto
+AGORA = 1_765_000_000
+EXPIRA_MANIFESTO = AGORA + 30 * 86400
+EXPIRA_REVOGACAO = AGORA + 7 * 86400
 
 
 def chave_publica_bytes(conjunto: int) -> int:
@@ -76,6 +76,17 @@ def chave_publica_bytes(conjunto: int) -> int:
 
 def assinatura_bytes(conjunto: int) -> int:
     return FIPS_204[f"ML-DSA-{conjunto}"].assinatura
+
+
+def modulo_elf_sintetico(indice: int, nome: Optional[str] = None, *, licenca: str = "GPL") -> bytes:
+    """Módulo ELF `.ko` mínimo e determinístico para testes e benchmark sintético."""
+    nome_efetivo = nome or f"mod_{indice:05d}"
+    payload = f"modulo-{indice:05d}:".encode() + bytes([(indice * 37 + k) % 256 for k in range(17 + indice % 23)])
+    return montar_modulo_elf(nome_efetivo, licenca=licenca, payload=payload)
+
+
+def modulos_elf_sinteticos(n: int, inicio: int = 0, prefixo: str = "mod") -> List[bytes]:
+    return [modulo_elf_sintetico(inicio + i, nome=f"{prefixo}_{inicio + i:05d}") for i in range(n)]
 
 
 # --- Árvores -----------------------------------------------------------------
@@ -98,12 +109,7 @@ def no_com_endereco(arvore: int, nivel: int, indice: int, esquerdo: bytes, direi
 
 
 class ArvoreComEnderecos:
-    """Árvore complementar da variante com endereços nos nós internos.
-
-    Mesma forma da árvore do patch: o último nó de um nível ímpar é pareado
-    consigo mesmo e há pelo menos um nível. Só o hash do nó muda. A interface
-    é a de ``MerkleTree``: ``root``, ``num_levels`` e ``proof``.
-    """
+    """Árvore complementar da variante com endereços nos nós internos."""
 
     def __init__(self, arvore: int, folhas: Sequence[bytes]):
         if not folhas:
@@ -155,6 +161,8 @@ class Arvore:
     geracao: int
     modulos: List[bytes]
     construida: object  # MerkleTree ou ArvoreComEnderecos
+    nomes: Tuple[str, ...] = ()
+    permissoes: int = PERMISSOES
 
     @property
     def raiz(self) -> Root:
@@ -164,69 +172,95 @@ class Arvore:
         return self.construida.proof(n)
 
 
-def montar_arvores(variante: str, total: int, raizes: int) -> List[Arvore]:
-    """As ``raizes`` árvores de um conjunto de ``total`` módulos."""
-    por_arvore, resto = divmod(total, raizes)
-    if resto:
-        raise ValueError("os conjuntos foram escolhidos para dividir sem sobra")
-    arvores = []
-    for a in range(raizes):
-        mods = modulos(por_arvore, inicio=a * por_arvore)
-        if a == 0:
-            arvores.append(Arvore(0, 0, 0, mods, MerkleTree(mods)))
-        else:
-            construida = arvore_complementar(variante, a, a, GERACAO, mods)
-            arvores.append(Arvore(a, a, GERACAO, mods, construida))
-    return arvores
+def extrair_nomes_e_permissoes(
+    mods: Sequence[bytes],
+    base_permissoes: int = ADM_CARGA_NORMAL,
+    nomes_principais: Sequence[str] = (),
+) -> Tuple[Tuple[str, ...], int]:
+    """Lê metadados ELF de todos os módulos do pacote e calcula nomes canônicos e máscara mínima."""
+    from ref.varias_raizes import ADM_LIVEPATCH, ADM_MODULO_PROPRIETARIO, ADM_SUBSTITUIR_PRINCIPAL
+
+    principais = set(nomes_principais)
+    nomes = []
+    permissoes = base_permissoes
+    for m in mods:
+        meta = ler_metadados_elf(m)
+        if meta is None:
+            raise ValueError("módulo complementar sem cabeçalho ELF/.modinfo válido")
+        nomes.append(meta.nome)
+        if meta.proprietario:
+            permissoes |= ADM_MODULO_PROPRIETARIO
+        if meta.livepatch:
+            permissoes |= ADM_LIVEPATCH
+        if meta.nome in principais:
+            permissoes |= ADM_SUBSTITUIR_PRINCIPAL
+    return tuple(sorted(set(nomes))), permissoes
 
 
 # --- Formatos da especificação -------------------------------------------------
 
 
-def corpo_manifesto(formato: int, arvore: Arvore, kernel: bytes = KERNEL) -> bytes:
-    """Os 98 bytes assinados do manifesto de uma árvore complementar."""
+def corpo_manifesto(
+    formato: int, arvore: Arvore, kernel: bytes = KERNEL, *,
+    versao: int = VERSAO, expira_em: int = EXPIRA_MANIFESTO, permissoes: Optional[int] = None,
+) -> bytes:
+    """Os 106 bytes assinados do manifesto de uma árvore complementar (`AMMF`)."""
     raiz = arvore.raiz
-    return struct.pack(
-        ">4sBIIQ32sIB32sQ",
-        b"AMMF", formato, arvore.id, arvore.id, VERSAO, kernel,
-        len(arvore.modulos), raiz.levels, raiz.hash, PERMISSOES,
-    )  # fmt: skip
+    perm = arvore.permissoes if permissoes is None else permissoes
+    corpo = struct.pack(
+        ">4sBIIQQ32sIB32sQ",
+        b"AMMF", formato, arvore.id, arvore.id, versao, expira_em, kernel,
+        len(arvore.modulos), raiz.levels, raiz.hash, perm,
+    )
+    assert len(corpo) == MANIFESTO_BYTES
+    return corpo
 
 
 def corpo_declaracao_modulo(
-    pacote: int, autoridade: int, versao: int, kernel: bytes, permissoes: int,
+    pacote: int, autoridade: int, versao: int, expira_em: int, kernel: bytes, permissoes: int,
     publicacao: bytes, componente: int, geracao: int, modulo: bytes,
 ) -> bytes:
-    """Os 137 bytes assinados da linha de base, uma declaração por módulo."""
-    return struct.pack(
-        ">4sBIIQ32sQ32sIQ32s", b"AMMS", 1, pacote, autoridade, versao, kernel, permissoes,
+    """Os 145 bytes assinados da linha de base (`AMMS`), uma declaração por módulo."""
+    corpo = struct.pack(
+        ">4sBIIQQ32sQ32sIQ32s",
+        b"AMMS", 1, pacote, autoridade, versao, expira_em, kernel, permissoes,
         publicacao, componente, geracao, hashlib.sha256(modulo).digest(),
     )
+    assert len(corpo) == DECLARACAO_MODULO_BYTES
+    return corpo
 
 
-def politica(conjunto: int, chave_revogacao: bytes, autoridades: Dict[int, Tuple[bytes, Sequence[Tuple[int, int, int]]]]) -> bytes:
-    """AMPO: autoridade -> (chave pública, [(árvore, componente, permissões)])."""
-    out = b"AMPO" + bytes([1, conjunto]) + chave_revogacao + struct.pack(">I", len(autoridades))
+def politica(
+    conjunto: int,
+    chave_revogacao: bytes,
+    autoridades: Dict[int, Tuple[bytes, Sequence[Tuple[int, int, int, Sequence[str]]]]],
+    nomes_principais: Sequence[str] = (),
+) -> bytes:
+    """AMPO v2: nomes principais + autoridade -> (chave pública, [(árvore, componente, permissões, nomes)])."""
+    out = bytearray(b"AMPO" + bytes([2, conjunto]) + chave_revogacao)
+    out += codificar_lista_nomes(nomes_principais)
+    out += struct.pack(">I", len(autoridades))
     for autoridade in sorted(autoridades):
         chave, autorizacoes = autoridades[autoridade]
         out += struct.pack(">I", autoridade) + chave + struct.pack(">I", len(autorizacoes))
-        out += b"".join(struct.pack(">IIQ", *a) for a in sorted(autorizacoes))
-    return out
+        for arvore, comp, perm, nomes in sorted(autorizacoes, key=lambda x: (x[0], x[1])):
+            out += struct.pack(">IIQ", arvore, comp, perm) + codificar_lista_nomes(nomes)
+    return bytes(out)
 
 
-def corpo_revogacao(versao: int, geracoes: Dict[int, int]) -> bytes:
-    """AMRV sem a assinatura: componente -> geração mínima."""
-    out = struct.pack(">4sBQI", b"AMRV", 1, versao, len(geracoes))
+def corpo_revogacao(versao: int, expira_em: int, geracoes: Dict[int, int]) -> bytes:
+    """AMRV sem a assinatura: versão, expiração e entradas (componente -> geração mínima)."""
+    out = struct.pack(">4sBQQI", b"AMRV", 1, versao, expira_em, len(geracoes))
     return out + b"".join(struct.pack(">IQ", c, geracoes[c]) for c in sorted(geracoes))
 
 
-def estado(tabela: bytes, versoes: Dict[int, Tuple[int, bytes]]) -> bytes:
-    """AMES: tabela aceita e, por árvore, (maior versão aceita, SHA-256 do manifesto)."""
-    out = b"AMES\x01" + struct.pack(">I", len(tabela)) + tabela + struct.pack(">I", len(versoes))
+def estado(ultimo_tempo: int, tabela: bytes, versoes: Dict[int, Tuple[int, bytes, bytes]]) -> bytes:
+    """AMES v3: ultimo_tempo, tabela aceita e, por árvore, (versão, resumo, comprovante)."""
+    out = bytearray(b"AMES\x03" + struct.pack(">QI", ultimo_tempo, len(tabela)) + tabela + struct.pack(">I", len(versoes)))
     for arvore in sorted(versoes):
-        versao, resumo = versoes[arvore]
-        out += struct.pack(">IQ", arvore, versao) + resumo
-    return out
+        versao, resumo, comprovante = versoes[arvore]
+        out += struct.pack(">IQ", arvore, versao) + resumo + comprovante
+    return bytes(out)
 
 
 # --- Assinatura ----------------------------------------------------------------
@@ -300,7 +334,6 @@ class OpenSSL:
 
     def assinar(self, autoridade: str, corpo: bytes) -> bytes:
         if (autoridade, corpo) not in self.assinadas:
-            # A assinatura de uma só passada não lê da entrada padrão: precisa do arquivo.
             with tempfile.NamedTemporaryFile(dir=self.pasta, suffix=".corpo") as arquivo:
                 arquivo.write(corpo)
                 arquivo.flush()
@@ -329,28 +362,45 @@ class Metadados:
 
 
 def montar_metadados(
-    variante: str, arvores: Sequence[Arvore], conjunto: int, assinador, *, kernel: bytes = KERNEL
+    variante: str,
+    arvores: Sequence[Arvore],
+    conjunto: int,
+    assinador,
+    *,
+    kernel: bytes = KERNEL,
+    agora: int = AGORA,
+    expira_manifesto: int = EXPIRA_MANIFESTO,
+    expira_revogacao: int = EXPIRA_REVOGACAO,
+    nomes_principais: Sequence[str] = (),
 ) -> Metadados:
-    """Manifestos, política, tabela de revogação e o estado depois de aceitar todas as árvores.
-
-    Com uma raiz só não há árvore complementar: os metadados ficam vazios.
-    """
+    """Manifestos, política AMPO v2, tabela AMRV e estado AMES v3 depois de aceitar todas as árvores."""
     complementares = [a for a in arvores if a.id != 0]
     if not complementares:
         return Metadados({}, b"", b"", b"")
     formato = VARIANTES[variante]
-    corpos = {a.id: corpo_manifesto(formato, a, kernel) for a in complementares}
+    corpos = {a.id: corpo_manifesto(formato, a, kernel, expira_em=expira_manifesto) for a in complementares}
     manifestos = {a.id: assinador.assinar(f"autoridade-{a.id}", corpos[a.id]) for a in complementares}
-    autoridades = {
-        a.id: (assinador.publica(f"autoridade-{a.id}"), [(a.id, a.componente, PERMISSOES)]) for a in complementares
-    }
-    revogacao = assinador.assinar("revogacao", corpo_revogacao(VERSAO_DA_REVOGACAO, {a.componente: GERACAO for a in complementares}))
-    versoes = {a.id: (VERSAO, hashlib.sha256(corpos[a.id]).digest()) for a in complementares}
+    autoridades = {}
+    for a in complementares:
+        nomes = a.nomes or extrair_nomes_e_permissoes(a.modulos)[0]
+        autoridades[a.id] = (
+            assinador.publica(f"autoridade-{a.id}"),
+            [(a.id, a.componente, a.permissoes, nomes)],
+        )
+    revogacao = assinador.assinar(
+        "revogacao",
+        corpo_revogacao(VERSAO_DA_REVOGACAO, expira_revogacao, {a.componente: GERACAO for a in complementares}),
+    )
+    versoes = {}
+    for a in complementares:
+        pub = assinador.publica(f"autoridade-{a.id}")
+        comprovante = hashlib.sha256(bytes([conjunto]) + pub + manifestos[a.id]).digest()
+        versoes[a.id] = (VERSAO, hashlib.sha256(corpos[a.id]).digest(), comprovante)
     return Metadados(
         manifestos=manifestos,
-        politica=politica(conjunto, assinador.publica("revogacao"), autoridades),
+        politica=politica(conjunto, assinador.publica("revogacao"), autoridades, nomes_principais),
         revogacao=revogacao,
-        estado=estado(revogacao, versoes),
+        estado=estado(agora, revogacao, versoes),
     )
 
 
@@ -359,42 +409,56 @@ def resumo_das_raizes(arvores: Sequence[Arvore]) -> str:
     return hashlib.sha256(b"".join(struct.pack(">I", a.raiz.levels) + a.raiz.hash for a in arvores)).hexdigest()
 
 
-# --- Tabela de tamanhos -----------------------------------------------------------
+# --- Tabela de tamanhos (desenho atual por pacotes complementares) ----------------
+
+
+def montar_pacotes(variante: str, num_pacotes: int, modulos_por_pacote: int) -> List[Arvore]:
+    """Monta ``num_pacotes`` árvores complementares sintéticas ELF com ``modulos_por_pacote`` módulos."""
+    arvores = []
+    inicio = MODULOS_KERNEL_PADRAO
+    for a in range(1, num_pacotes + 1):
+        mods = modulos_elf_sinteticos(modulos_por_pacote, inicio=inicio, prefixo=f"pkg{a}")
+        inicio += modulos_por_pacote
+        nomes, perm = extrair_nomes_e_permissoes(mods)
+        construida = arvore_complementar(variante, a, a, GERACAO, mods)
+        arvores.append(Arvore(a, a, GERACAO, mods, construida, nomes=nomes, permissoes=perm))
+    return arvores
 
 
 def medir(
     variantes: Iterable[str] = VARIANTES,
-    conjuntos: Iterable[int] = CONJUNTOS,
-    raizes: Iterable[int] = RAIZES,
+    pacotes: Iterable[int] = PACOTES,
+    modulos_por_pacote: Iterable[int] = MODULOS_POR_PACOTE,
     ml_dsa: Iterable[int] = ML_DSA,
 ) -> List[Dict[str, object]]:
-    """Uma linha por variante, conjunto, número de raízes e conjunto ML-DSA, com os tamanhos em bytes."""
+    """Tamanhos dos metadados e bytes de autenticação no desenho atual por pacote."""
     linhas = []
     for variante in variantes:
-        for total in conjuntos:
-            for r in raizes:
-                arvores = montar_arvores(variante, total, r)
-                principal = arvores[0]
-                prova = len(principal.prova(0))
+        for p in pacotes:
+            for n in modulos_por_pacote:
+                arvores = montar_pacotes(variante, p, n)
+                prova = len(arvores[0].prova(0))
+                total_modulos = p * n
                 for conjunto in ml_dsa:
                     meta = montar_metadados(variante, arvores, conjunto, SoTamanho(conjunto))
-                    manifestos = sum(len(m) for m in meta.manifestos.values())
+                    manifestos_total = sum(len(m) for m in meta.manifestos.values())
+                    provas_total = prova * total_modulos
+                    por_pacote = manifestos_total + provas_total
+                    por_modulo = total_modulos * (DECLARACAO_MODULO_BYTES + assinatura_bytes(conjunto))
                     linhas.append(
                         {
                             "variante": variante,
-                            "modulos": total,
-                            "raizes": r,
+                            "pacotes": p,
+                            "modulos_por_pacote": n,
                             "ml_dsa": conjunto,
-                            "modulos_por_arvore": len(principal.modulos),
-                            "niveis": principal.raiz.levels,
+                            "niveis": arvores[0].raiz.levels,
                             "prova_bytes": prova,
-                            "provas_total_bytes": prova * total,
-                            "manifesto_bytes": len(next(iter(meta.manifestos.values()), b"")),
-                            "manifestos_total_bytes": manifestos,
+                            "manifesto_bytes": len(meta.manifestos[1]),
+                            "autenticacao_pacote_bytes": por_pacote,
+                            "autenticacao_modulo_bytes": por_modulo,
                             "politica_bytes": len(meta.politica),
                             "revogacao_bytes": len(meta.revogacao),
                             "estado_bytes": len(meta.estado),
-                            "assinaturas_por_modulo_bytes": assinatura_bytes(conjunto) * total,
                             "raizes_sha256": resumo_das_raizes(arvores),
                         }
                     )
@@ -405,62 +469,58 @@ def milhar(valor: int) -> str:
     return f"{valor:,}".replace(",", ".")
 
 
-def decimal(valor: float) -> str:
-    return f"{valor:.1f}".replace(".", ",")
+def decimal(valor: float, casas: int = 2) -> str:
+    return f"{valor:.{casas}f}".replace(".", ",")
 
 
 def documento(linhas: List[Dict[str, object]]) -> str:
     padrao = [l for l in linhas if l["variante"] == "padrao"]
-    por_raiz = {}
-    for l in padrao:
-        por_raiz.setdefault((l["raizes"], l["ml_dsa"]), l)
-
-    tabela_meta = [
-        "| Raízes | ML-DSA | Manifesto (cada) | Todos os manifestos | Política | Tabela de revogação | Estado |",
+    tabela_auth = [
+        "| ML-DSA | Módulos por pacote | Profundidade | Prova (bytes) | Por pacote (bytes) | Por módulo (bytes) | Razão (módulo ÷ pacote) |",
         "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for (r, conjunto), l in sorted(por_raiz.items()):
-        if r == 1:
-            continue
-        tabela_meta.append(
-            f"| {r} | {conjunto} | {milhar(l['manifesto_bytes'])} | {milhar(l['manifestos_total_bytes'])} "
-            f"| {milhar(l['politica_bytes'])} | {milhar(l['revogacao_bytes'])} | {milhar(l['estado_bytes'])} |"
-        )
+    for conjunto in ML_DSA:
+        for n in MODULOS_POR_PACOTE:
+            l = next(x for x in padrao if x["pacotes"] == 1 and x["modulos_por_pacote"] == n and x["ml_dsa"] == conjunto)
+            razao = l["autenticacao_modulo_bytes"] / l["autenticacao_pacote_bytes"]
+            tabela_auth.append(
+                f"| {conjunto} | {n} | {l['niveis']} | {l['prova_bytes']} "
+                f"| {milhar(l['autenticacao_pacote_bytes'])} | {milhar(l['autenticacao_modulo_bytes'])} "
+                f"| {decimal(razao)} |"
+            )
 
-    cabecalho = " | ".join(f"Com manifestos, ML-DSA-{c}" for c in ML_DSA)
-    tabela_modulo = [
-        f"| Módulos | Raízes | Prova | {cabecalho} |",
-        "| ---: | ---: | ---: |" + " ---: |" * len(ML_DSA),
+    tabela_meta = [
+        "| Pacotes | Módulos/pacote | ML-DSA | Manifesto (cada) | Política AMPO v2 | Revogação AMRV | Estado AMES v3 |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    agrupado: Dict[Tuple[int, int], Dict[int, Dict[str, object]]] = {}
-    for l in padrao:
-        agrupado.setdefault((l["modulos"], l["raizes"]), {})[l["ml_dsa"]] = l
-    for (total, r), por_conjunto in sorted(agrupado.items()):
-        prova = next(iter(por_conjunto.values()))["prova_bytes"]
-        celulas = [decimal(prova + por_conjunto[c]["manifestos_total_bytes"] / total) for c in ML_DSA]
-        tabela_modulo.append(f"| {milhar(total)} | {r} | {prova} | " + " | ".join(celulas) + " |")
+    for p in (1, 4, 16):
+        for conjunto in ML_DSA:
+            l = next(x for x in padrao if x["pacotes"] == p and x["modulos_por_pacote"] == 5 and x["ml_dsa"] == conjunto)
+            tabela_meta.append(
+                f"| {p} | 5 | {conjunto} | {milhar(l['manifesto_bytes'])} | {milhar(l['politica_bytes'])} "
+                f"| {milhar(l['revogacao_bytes'])} | {milhar(l['estado_bytes'])} |"
+            )
 
     assinaturas = ", ".join(f"ML-DSA-{c}: {milhar(assinatura_bytes(c))}" for c in ML_DSA)
     return (
-        "# Conjuntos de teste: tamanhos\n\n"
-        "Gerado por `python3 -m tools.conjuntos --gravar`. Os tamanhos são os dos bytes montados no formato "
-        "de `spec/README.md`, com as assinaturas do tamanho do FIPS 204. Os dados por configuração, com as duas "
-        "variantes e um resumo das raízes, estão em `bench/conjuntos.csv`.\n\n"
-        "Cada conjunto é dividido em árvores de mesmo tamanho. A árvore 0 é a principal, no formato do patch. "
-        "As outras são complementares, cada uma com a sua autoridade, um componente e um manifesto. "
-        "A variante com endereços nos nós tem os mesmos tamanhos.\n\n"
-        "## Metadados das árvores complementares (bytes)\n\n"
-        "Não dependem do número de módulos, só do número de raízes e do conjunto ML-DSA. "
-        "Os manifestos acompanham os módulos. A política é provisionada pelo dono do sistema, e o estado fica "
-        "com o verificador. Com uma raiz só, que é o caso do patch, não há nenhum deles.\n\n"
+        "# Tamanhos dos objetos e conjuntos de teste\n\n"
+        "Gerado por `python3 -m tools.conjuntos --gravar`. Os tamanhos refletem os formatos "
+        "atuais de `spec/README.md` (`AMMF` de 106 bytes assinados, `AMMS` de 145 bytes assinados, "
+        "`AMPO` v2 com lista de nomes ELF por componente, `AMRV` com expiração e `AMES` v3 com "
+        "relógio monotônico e comprovante de 32 bytes). Os dados completos estão em `bench/conjuntos.csv`.\n\n"
+        "## Bytes de autenticação por pacote (ponto de equilíbrio em n = 2)\n\n"
+        "Comparação para 1 pacote complementar entre um manifesto + provas de Merkle e uma declaração "
+        "`AMMS` assinada por módulo. Com 1 módulo as rotas empatam (`1,00×`); a partir de 2 módulos "
+        "por pacote a rota por pacote já reduz os bytes de autenticação quase pela metade (`1,97×` em ML-DSA-44).\n\n"
+        + "\n".join(tabela_auth)
+        + "\n\n"
+        "## Metadados locais na máquina (pacotes de 5 módulos)\n\n"
+        "Política `AMPO` v2 (incluindo os nomes canônicos ELF de cada pacote), tabela de revogação `AMRV` "
+        "e estado `AMES` v3 depois de aceitar todas as árvores. A variante com endereços nos nós internos "
+        "tem exatamente os mesmos tamanhos.\n\n"
         + "\n".join(tabela_meta)
         + "\n\n"
-        "## Bytes por módulo\n\n"
-        "A prova de cada módulo mais a parte dele nos manifestos (todos os manifestos divididos pelo número de "
-        "módulos).\n\n"
-        + "\n".join(tabela_modulo)
-        + "\n\n"
-        f"Para comparar, uma assinatura ML-DSA por módulo (FIPS 204), em bytes: {assinaturas}.\n"
+        f"Para referência, tamanho bruto de uma assinatura ML-DSA (FIPS 204), em bytes: {assinaturas}.\n"
     )
 
 
@@ -492,67 +552,10 @@ def casos(arvores: Sequence[Arvore]) -> bytes:
     return out.getvalue()
 
 
-def gravar_arquivos(
-    saida: Path,
-    openssl: str,
-    variantes: Iterable[str] = VARIANTES,
-    conjuntos: Iterable[int] = CONJUNTOS,
-    raizes: Iterable[int] = RAIZES,
-    ml_dsa: Iterable[int] = ML_DSA,
-) -> int:
-    """Grava as entradas do benchmark em ``saida/<variante>/<N>x<R>/``. Devolve quantas configurações gravou."""
-    ml_dsa = list(ml_dsa)
-    assinadores = {c: OpenSSL(c, openssl, saida / "chaves") for c in ml_dsa}
-    gravadas = 0
-    for variante in variantes:
-        for total in conjuntos:
-            for r in raizes:
-                arvores = montar_arvores(variante, total, r)
-                pasta = saida / variante / f"{total}x{r}"
-                pasta.mkdir(parents=True, exist_ok=True)
-                principal = arvores[0].raiz
-                (pasta / "raiz.bin").write_bytes(struct.pack(">I", principal.levels) + principal.hash)
-                (pasta / "kernel.bin").write_bytes(KERNEL)
-                (pasta / "casos.bin").write_bytes(casos(arvores))
-                for conjunto in ml_dsa:
-                    meta = montar_metadados(variante, arvores, conjunto, assinadores[conjunto])
-                    destino = pasta / f"ml-dsa-{conjunto}"
-                    destino.mkdir(exist_ok=True)
-                    if r > 1:
-                        (destino / "politica.bin").write_bytes(meta.politica)
-                        (destino / "revogacao.bin").write_bytes(meta.revogacao)
-                        for arvore, manifesto in meta.manifestos.items():
-                            (destino / f"manifesto-{arvore}.bin").write_bytes(manifesto)
-                gravadas += 1
-    return gravadas
-
-
-# --- Linha de comando --------------------------------------------------------------
-
-
-def lista_de_inteiros(texto: str) -> List[int]:
-    return [int(x) for x in texto.split(",") if x]
-
-
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Conjuntos de teste do benchmark.")
+    parser = argparse.ArgumentParser(description="Tamanhos dos conjuntos e objetos do protocolo.")
     parser.add_argument("--gravar", action="store_true", help="grava bench/conjuntos.csv e docs/conjuntos.md")
-    parser.add_argument("--arquivos", action="store_true", help="grava as entradas do benchmark (OpenSSL >= 3.5)")
-    parser.add_argument("--saida", type=Path, default=PASTA_ARQUIVOS, help="pasta das entradas")
-    parser.add_argument("--modulos", type=lista_de_inteiros, default=list(CONJUNTOS))
-    parser.add_argument("--raizes", type=lista_de_inteiros, default=list(RAIZES))
-    parser.add_argument("--variantes", type=lambda t: t.split(","), default=list(VARIANTES))
-    parser.add_argument("--ml-dsa", type=lista_de_inteiros, default=list(ML_DSA))
     args = parser.parse_args(argv)
-
-    if args.arquivos:
-        openssl = achar_openssl()
-        if openssl is None:
-            print("Precisa de OpenSSL 3.5 ou mais novo (variável OPENSSL, PATH ou Homebrew).", file=sys.stderr)
-            return 1
-        n = gravar_arquivos(args.saida, openssl, args.variantes, args.modulos, args.raizes, args.ml_dsa)
-        print(f"{n} configurações gravadas em {args.saida}")
-        return 0
 
     linhas = medir()
     texto = documento(linhas)

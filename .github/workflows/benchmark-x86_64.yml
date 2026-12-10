@@ -1,0 +1,72 @@
+name: Benchmark e verificacao x86_64 (Linux Debian 13)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/feedbacks-s2-s3
+
+jobs:
+  x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Instalar zstd e conferir ambiente x86_64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zstd
+          uname -m
+          lscpu | grep -E "Model name|Architecture|CPU\(s\):" || true
+          docker --version
+
+      - name: Testar verificador em C no Debian 13 x86_64 (normal + ASan/UBSan)
+        run: python3 -m tools.testar_verificador
+
+      - name: Comparar com código original do patch v5 em x86_64
+        run: python3 -m tools.comparar_com_patch --gravar
+
+      - name: Medir ML-DSA (44/65/87) no Debian 13 x86_64
+        run: python3 -m tools.medir_ml_dsa --gravar
+
+      - name: Rodar todas as 38 mutações do verificador em C no Debian 13 x86_64
+        run: python3 -m tools.mutar_verificador --gravar
+
+      - name: Rodar grade completa e cargas mistas (spec v2, Debian 13 x86_64)
+        run: |
+          python3 -m tools.benchmark --variantes padrao,enderecos \
+            --pacotes 1,2,4,8,16 --modulos-por-pacote 1,2,5,10 > bench/dados/grade-completa.csv
+          python3 -m tools.benchmark --variantes padrao \
+            --carga 2+5 --carga 1+2+5+10 --carga 14+5+2 > bench/dados/cargas-mistas.csv
+
+      - name: Baixar corpus real Ubuntu 26.04 e rodar pacotes reais (spec v2, Debian 13 x86_64)
+        run: |
+          python3 -m tools.corpus_ubuntu bench/build/corpus-ubuntu
+          python3 -m tools.benchmark --dados-reais bench/build/corpus-ubuntu \
+            --ml-dsa 44 --pacote-real ipu6 > /tmp/ipu6.csv
+          python3 -m tools.benchmark --dados-reais bench/build/corpus-ubuntu \
+            --ml-dsa 44 --pacote-real nvidia --pacote-real zfs > /tmp/nvidia-zfs.csv
+          python3 -m tools.benchmark --dados-reais bench/build/corpus-ubuntu \
+            --ml-dsa 44 > /tmp/todos.csv
+          cat /tmp/ipu6.csv > bench/dados/pacotes-reais.csv
+          tail -n +2 /tmp/nvidia-zfs.csv >> bench/dados/pacotes-reais.csv
+          tail -n +2 /tmp/todos.csv >> bench/dados/pacotes-reais.csv
+          cp bench/build/corpus-ubuntu/proveniencia.csv bench/dados/proveniencia.csv
+
+      - name: Regenerar tabelas, gráficos e validar reprodução completa
+        run: |
+          python3 -m tools.tabelas_benchmark --gravar
+          python3 reproduzir.py
+
+      - name: Publicar artefatos x86_64
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-x86_64
+          path: |
+            bench/dados/
+            docs/benchmark.md
+            docs/figuras/
+            docs/ml-dsa.md
+            docs/comparacao-com-patch.md
+            docs/mutacoes-do-verificador.md

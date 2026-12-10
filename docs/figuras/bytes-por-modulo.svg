@@ -1,56 +1,60 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" width="680" height="400" role="img" aria-label="Bytes de autenticação por módulo. Autenticação complementar de um pacote, dividida pelos seus módulos">
-<style>svg{--sf:#fff;--t1:#191919;--t2:#666;--gr:#e4e4e4;--c1:#257de0;--c2:#f47230}@media (prefers-color-scheme:dark){svg{--sf:#191919;--t1:#efefef;--t2:#9c9c9c;--gr:#333;--c1:#338ced;--c2:#e76624}}text{font:12px system-ui,-apple-system,Segoe UI,sans-serif;fill:var(--t2)}.t{font-size:15px;font-weight:600;fill:var(--t1)}.s{fill:var(--t2)}.v{fill:var(--t1)}</style>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420" role="img" aria-label="Bytes de autenticação por módulo. Autenticação complementar de um pacote, dividida pelos seus módulos">
+<style>svg{--sf:#fff;--t1:#191919;--t2:#666;--gr:#e4e4e4;--c1:#257de0;--c2:#f47230}@media (prefers-color-scheme:dark){svg{--sf:#191919;--t1:#efefef;--t2:#9c9c9c;--gr:#333;--c1:#338ced;--c2:#e76624}}text{font:12px system-ui,-apple-system,Segoe UI,sans-serif;fill:var(--t2)}.t{font-size:15px;font-weight:600;fill:var(--t1)}.s{fill:var(--t2)}.v{fill:var(--t1)}.p{font-size:13px;font-weight:600;fill:var(--t1)}</style>
 <title>Bytes de autenticação por módulo</title>
-<rect width="680" height="400" fill="var(--sf)"/>
+<rect width="720" height="420" fill="var(--sf)"/>
 <text class="t" x="24" y="28">Bytes de autenticação por módulo</text>
 <text class="s" x="24" y="48">Autenticação complementar de um pacote, dividida pelos seus módulos</text>
-<line x1="24" y1="74" x2="46" y2="74" style="stroke:var(--c1)" stroke-width="2"/>
-<text class="v" x="52" y="78">Por pacote · ML-DSA-44</text>
-<line x1="324" y1="74" x2="346" y2="74" style="stroke:var(--c2)" stroke-width="2"/>
-<text class="v" x="352" y="78">Por módulo · ML-DSA-44</text>
-<line x1="24" y1="92" x2="46" y2="92" style="stroke:var(--c1)" stroke-width="2" stroke-dasharray="6 4"/>
-<text class="v" x="52" y="96">Por pacote · ML-DSA-87</text>
-<line x1="324" y1="92" x2="346" y2="92" style="stroke:var(--c2)" stroke-width="2" stroke-dasharray="6 4"/>
-<text class="v" x="352" y="96">Por módulo · ML-DSA-87</text>
-<line x1="72.0" y1="348.0" x2="530.0" y2="348.0" style="stroke:var(--gr)" stroke-width="1.5"/>
-<text x="64.0" y="352.0" text-anchor="end">0</text>
-<line x1="72.0" y1="304.4" x2="530.0" y2="304.4" style="stroke:var(--gr)" stroke-width="1"/>
-<text x="64.0" y="308.4" text-anchor="end">1.000</text>
-<line x1="72.0" y1="260.8" x2="530.0" y2="260.8" style="stroke:var(--gr)" stroke-width="1"/>
-<text x="64.0" y="264.8" text-anchor="end">2.000</text>
-<line x1="72.0" y1="217.2" x2="530.0" y2="217.2" style="stroke:var(--gr)" stroke-width="1"/>
-<text x="64.0" y="221.2" text-anchor="end">3.000</text>
-<line x1="72.0" y1="173.6" x2="530.0" y2="173.6" style="stroke:var(--gr)" stroke-width="1"/>
-<text x="64.0" y="177.6" text-anchor="end">4.000</text>
-<line x1="72.0" y1="130.0" x2="530.0" y2="130.0" style="stroke:var(--gr)" stroke-width="1"/>
-<text x="64.0" y="134.0" text-anchor="end">5.000</text>
-<text x="129.2" y="368.0" text-anchor="middle">1</text>
-<text x="243.8" y="368.0" text-anchor="middle">2</text>
-<text x="358.2" y="368.0" text-anchor="middle">5</text>
-<text x="472.8" y="368.0" text-anchor="middle">10</text>
-<text x="301.0" y="388.0" text-anchor="middle">módulos por pacote</text>
-<polyline points="129.2,236.6 243.8,291.5 358.2,321.7 472.8,331.3" fill="none" style="stroke:var(--c1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="129.2" cy="236.6" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-44, 1: 2.554 bytes por módulo</title></circle>
-<circle cx="243.8" cy="291.5" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-44, 2: 1.295 bytes por módulo</title></circle>
-<circle cx="358.2" cy="321.7" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-44, 5: 604 bytes por módulo</title></circle>
-<circle cx="472.8" cy="331.3" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-44, 10: 384 bytes por módulo</title></circle>
-<polyline points="129.2,236.5 243.8,236.5 358.2,236.5 472.8,236.5" fill="none" style="stroke:var(--c2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="129.2" cy="236.5" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-44, 1: 2.557 bytes por módulo</title></circle>
-<circle cx="243.8" cy="236.5" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-44, 2: 2.557 bytes por módulo</title></circle>
-<circle cx="358.2" cy="236.5" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-44, 5: 2.557 bytes por módulo</title></circle>
-<circle cx="472.8" cy="236.5" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-44, 10: 2.557 bytes por módulo</title></circle>
-<polyline points="129.2,140.4 243.8,243.4 358.2,302.4 472.8,321.6" fill="none" style="stroke:var(--c1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<circle cx="129.2" cy="140.4" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-87, 1: 4.761 bytes por módulo</title></circle>
-<circle cx="243.8" cy="243.4" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-87, 2: 2.398 bytes por módulo</title></circle>
-<circle cx="358.2" cy="302.4" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-87, 5: 1.045 bytes por módulo</title></circle>
-<circle cx="472.8" cy="321.6" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-87, 10: 604 bytes por módulo</title></circle>
-<polyline points="129.2,140.3 243.8,140.3 358.2,140.3 472.8,140.3" fill="none" style="stroke:var(--c2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<circle cx="129.2" cy="140.3" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-87, 1: 4.764 bytes por módulo</title></circle>
-<circle cx="243.8" cy="140.3" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-87, 2: 4.764 bytes por módulo</title></circle>
-<circle cx="358.2" cy="140.3" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-87, 5: 4.764 bytes por módulo</title></circle>
-<circle cx="472.8" cy="140.3" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-87, 10: 4.764 bytes por módulo</title></circle>
-<text class="v" x="484.8" y="144.3">módulo · ML-DSA-87</text>
-<text class="v" x="484.8" y="240.5">módulo · ML-DSA-44</text>
-<text class="v" x="484.8" y="325.6">pacote · ML-DSA-87</text>
-<text class="v" x="484.8" y="340.6">pacote · ML-DSA-44</text>
+<line x1="24.0" y1="74.0" x2="46.0" y2="74.0" style="stroke:var(--c1)" stroke-width="2"/>
+<text class="v" x="52.0" y="78.0">Por pacote · ML-DSA-44</text>
+<line x1="334.0" y1="74.0" x2="356.0" y2="74.0" style="stroke:var(--c2)" stroke-width="2"/>
+<text class="v" x="362.0" y="78.0">Por módulo · ML-DSA-44</text>
+<line x1="24.0" y1="92.0" x2="46.0" y2="92.0" style="stroke:var(--c1)" stroke-width="2" stroke-dasharray="6 4"/>
+<text class="v" x="52.0" y="96.0">Por pacote · ML-DSA-87</text>
+<line x1="334.0" y1="92.0" x2="356.0" y2="92.0" style="stroke:var(--c2)" stroke-width="2" stroke-dasharray="6 4"/>
+<text class="v" x="362.0" y="96.0">Por módulo · ML-DSA-87</text>
+<line x1="72.0" y1="366.0" x2="566.0" y2="366.0" style="stroke:var(--gr)" stroke-width="1.5"/>
+<text x="64.0" y="370.0" text-anchor="end">0</text>
+<line x1="72.0" y1="319.6" x2="566.0" y2="319.6" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="323.6" text-anchor="end">1.000</text>
+<line x1="72.0" y1="273.2" x2="566.0" y2="273.2" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="277.2" text-anchor="end">2.000</text>
+<line x1="72.0" y1="226.8" x2="566.0" y2="226.8" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="230.8" text-anchor="end">3.000</text>
+<line x1="72.0" y1="180.4" x2="566.0" y2="180.4" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="184.4" text-anchor="end">4.000</text>
+<line x1="72.0" y1="134.0" x2="566.0" y2="134.0" style="stroke:var(--gr)" stroke-width="1"/>
+<text x="64.0" y="138.0" text-anchor="end">5.000</text>
+<text x="133.8" y="386.0" text-anchor="middle">1</text>
+<text x="257.2" y="386.0" text-anchor="middle">2</text>
+<text x="380.8" y="386.0" text-anchor="middle">5</text>
+<text x="504.2" y="386.0" text-anchor="middle">10</text>
+<text x="319.0" y="406.0" text-anchor="middle">módulos por pacote</text>
+<polyline points="133.8,247.1 257.2,305.7 380.8,337.9 504.2,348.2" fill="none" style="stroke:var(--c1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="133.8" cy="247.1" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-44, 1: 2.562 bytes por módulo</title></circle>
+<circle cx="257.2" cy="305.7" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-44, 2: 1.299 bytes por módulo</title></circle>
+<circle cx="380.8" cy="337.9" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-44, 5: 605 bytes por módulo</title></circle>
+<circle cx="504.2" cy="348.2" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-44, 10: 385 bytes por módulo</title></circle>
+<polyline points="133.8,247.0 257.2,247.0 380.8,247.0 504.2,247.0" fill="none" style="stroke:var(--c2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="133.8" cy="247.0" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-44, 1: 2.565 bytes por módulo</title></circle>
+<circle cx="257.2" cy="247.0" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-44, 2: 2.565 bytes por módulo</title></circle>
+<circle cx="380.8" cy="247.0" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-44, 5: 2.565 bytes por módulo</title></circle>
+<circle cx="504.2" cy="247.0" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-44, 10: 2.565 bytes por módulo</title></circle>
+<polyline points="133.8,144.7 257.2,254.5 380.8,317.4 504.2,337.9" fill="none" style="stroke:var(--c1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<circle cx="133.8" cy="144.7" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-87, 1: 4.769 bytes por módulo</title></circle>
+<circle cx="257.2" cy="254.5" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-87, 2: 2.402 bytes por módulo</title></circle>
+<circle cx="380.8" cy="317.4" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-87, 5: 1.047 bytes por módulo</title></circle>
+<circle cx="504.2" cy="337.9" r="4" style="fill:var(--c1);stroke:var(--sf)" stroke-width="2"><title>Por pacote · ML-DSA-87, 10: 605 bytes por módulo</title></circle>
+<polyline points="133.8,144.6 257.2,144.6 380.8,144.6 504.2,144.6" fill="none" style="stroke:var(--c2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<circle cx="133.8" cy="144.6" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-87, 1: 4.772 bytes por módulo</title></circle>
+<circle cx="257.2" cy="144.6" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-87, 2: 4.772 bytes por módulo</title></circle>
+<circle cx="380.8" cy="144.6" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-87, 5: 4.772 bytes por módulo</title></circle>
+<circle cx="504.2" cy="144.6" r="4" style="fill:var(--c2);stroke:var(--sf)" stroke-width="2"><title>Por módulo · ML-DSA-87, 10: 4.772 bytes por módulo</title></circle>
+<line x1="509.2" y1="348.2" x2="572.0" y2="359.9" style="stroke:var(--c1)" stroke-width="1" stroke-opacity="0.55"/>
+<text class="v rotulo-serie" x="576.0" y="363.9">pacote (44)</text>
+<line x1="509.2" y1="247.0" x2="572.0" y2="247.0" style="stroke:var(--c2)" stroke-width="1" stroke-opacity="0.55"/>
+<text class="v rotulo-serie" x="576.0" y="251.0">módulo (44)</text>
+<line x1="509.2" y1="337.9" x2="572.0" y2="337.9" style="stroke:var(--c1)" stroke-width="1" stroke-opacity="0.55"/>
+<text class="v rotulo-serie" x="576.0" y="341.9">pacote (87)</text>
+<line x1="509.2" y1="144.6" x2="572.0" y2="144.6" style="stroke:var(--c2)" stroke-width="1" stroke-opacity="0.55"/>
+<text class="v rotulo-serie" x="576.0" y="148.6">módulo (87)</text>
 </svg>

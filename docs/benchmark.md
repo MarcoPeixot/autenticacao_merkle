@@ -1,164 +1,168 @@
-# Benchmark do verificador em C
+# Benchmark: manifesto por pacote × assinatura por módulo
 
-> **Desenho da S2, substituído na S3.** Estas tabelas dividem os módulos igualmente entre as árvores e medem o verificador que conferia a assinatura do manifesto a cada módulo. O feedback da proposta descontou meio ponto por isso. A comparação atual, com o kernel fixo e a linha de base justa, está em [`benchmark-s3.md`](benchmark-s3.md). Estes números ficam como histórico.
+Gerado por `python3 -m tools.tabelas_benchmark --gravar`, exclusivamente a partir dos dados brutos de `bench/dados/` produzidos por `tools/benchmark.py`. O método está em `bench/README.md`, e o desenho antigo da S2 (divisão igual entre árvores) foi movido para `historico/s2/`.
 
-Gerado por `python3 -m tools.tabelas_benchmark --gravar`, só a partir dos dados brutos de `bench/dados/`, que saem de `python3 -m tools.benchmark --gravar`. O método está em `bench/README.md`.
+As duas rotas recebem os mesmos módulos ELF, o mesmo kernel fixo (4.230 módulos na árvore principal), a mesma política `AMPO` v2 (com lista de nomes ELF e máscara de admissão), a mesma tabela de revogação `AMRV` com expiração e o mesmo relógio. A única diferença é a autenticação do pacote: a rota **por pacote** usa um manifesto `AMMF` assinado e uma prova de Merkle por módulo (conferindo ML-DSA uma vez por pacote via comprovante no estado); a rota **por módulo** usa uma declaração `AMMS` assinada e verificada para cada módulo. Os dados sintéticos e mistos são da especificação v2 em macOS-26.5.1-arm64-arm-64bit-Mach-O em arm64, com Apple clang version 17.0.0 (clang-1700.6.4.2) e OpenSSL 3.6.5 29 Sep 2026.
 
-Os tempos são por item, em µs: mediana das rodadas e, entre parênteses, o primeiro e o terceiro quartil. Os módulos são pequenos (dezenas de bytes), então o tempo é o do esquema, não o do hash do arquivo.
+![Comparação geral: bytes por módulo e tempo complementar](figuras/comparacao-painel.svg)
 
-## Ambiente
+## Ponto de equilíbrio e bytes de autenticação
 
-- arquitetura: aarch64
-- compilador: cc (Debian 14.2.0-19) 14.2.0
-- openssl: OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
-- sistema: Debian GNU/Linux 13 (trixie)
-- rodadas: 30
-- avisos ao compilar: nenhum
-- máquina: Apple M4, macOS; Docker Desktop, 10 CPUs
+Os bytes somam manifestos e provas na rota por pacote contra declarações assinadas na rota por módulo (o estado persistente `AMES` v3 é contado à parte). Como o custo fixo de um manifesto (`106 + |sig|`) difere apenas 39 bytes de uma declaração individual (`145 + |sig|`), e uma prova de 1 folha custa 36 bytes:
 
-## Tempo por operação, variante padrão (µs)
+- **n = 1 módulo por pacote:** empate em bytes (`1,00×` em ML-DSA-44) e leve vantagem da assinatura direta em tempo (`0,97×` com 16 pacotes), porque a rota por pacote também calcula o caminho de 1 nível e o comprovante no estado;
+- **n ≥ 2 módulos por pacote (ponto de equilíbrio):** a rota por pacote já economiza quase metade dos bytes (`1,97×`) e do tempo (`1,83×` com 16 pacotes), atingindo `6,67×` em bytes e `5,86×` em tempo com 10 módulos por pacote em ML-DSA-44 — além de exigir apenas **1 assinatura ML-DSA no HSM da distribuição por versão do pacote**, em vez de `n`.
 
-Raiz principal e caminho complementar são por módulo, manifesto é por árvore complementar e a verificação complementar completa (regras R2 a R8) é por módulo, com a conferência do manifesto dentro.
-
-| Módulos | Raízes | ML-DSA | Raiz principal | Caminho complementar | Manifesto | Complementar completa |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 | 1 | – | 1,55 (1,54–1,57) | – | – | – |
-| 128 | 4 | 44 | 1,07 (1,06–1,08) | 1,11 (1,11–1,12) | 62,55 (62,29–62,90) | 64,07 (63,89–64,21) |
-| 128 | 4 | 65 | 0,99 (0,97–1,00) | 1,14 (1,13–1,14) | 93,42 (93,27–94,32) | 95,17 (94,96–95,36) |
-| 128 | 4 | 87 | 0,98 (0,98–0,99) | 1,01 (1,00–1,01) | 149,72 (149,33–150,40) | 151,20 (151,02–151,43) |
-| 128 | 16 | 44 | 0,70 (0,70–0,70) | 0,72 (0,72–0,73) | 62,59 (62,46–62,82) | 63,92 (63,79–64,14) |
-| 128 | 16 | 65 | 0,70 (0,70–0,70) | 0,73 (0,72–0,73) | 93,57 (93,36–93,77) | 95,16 (95,04–95,35) |
-| 128 | 16 | 87 | 0,67 (0,67–0,67) | 0,70 (0,70–0,70) | 147,32 (146,99–148,01) | 149,03 (148,81–149,39) |
-| 1.024 | 1 | – | 1,96 (1,93–1,97) | – | – | – |
-| 1.024 | 4 | 44 | 1,56 (1,55–1,57) | 1,57 (1,57–1,58) | 63,70 (63,50–64,11) | 65,60 (65,53–65,68) |
-| 1.024 | 4 | 65 | 1,49 (1,48–1,50) | 1,51 (1,51–1,52) | 93,34 (93,24–93,78) | 95,87 (95,57–96,76) |
-| 1.024 | 4 | 87 | 1,52 (1,49–1,56) | 1,53 (1,51–1,56) | 151,09 (149,99–153,03) | 154,66 (152,23–157,70) |
-| 1.024 | 16 | 44 | 1,18 (1,16–1,25) | 1,20 (1,18–1,21) | 63,03 (62,76–63,46) | 64,39 (64,19–64,78) |
-| 1.024 | 16 | 65 | 1,53 (1,52–1,55) | 1,51 (1,51–1,52) | 93,65 (93,35–94,32) | 96,31 (95,60–97,91) |
-| 1.024 | 16 | 87 | 1,43 (1,42–1,45) | 1,45 (1,44–1,47) | 144,11 (143,82–144,72) | 147,12 (146,14–151,44) |
-| 4.096 | 1 | – | 2,23 (2,22–2,23) | – | – | – |
-| 4.096 | 4 | 44 | 1,88 (1,88–1,89) | 1,90 (1,90–1,90) | 62,32 (62,23–62,90) | 64,73 (64,68–64,83) |
-| 4.096 | 4 | 65 | 2,17 (2,16–2,18) | 2,02 (2,01–2,02) | 93,56 (93,35–93,96) | 96,31 (96,19–96,55) |
-| 4.096 | 4 | 87 | 1,98 (1,94–2,00) | 2,01 (2,00–2,02) | 144,13 (143,74–145,31) | 147,75 (146,93–151,30) |
-| 4.096 | 16 | 44 | 1,64 (1,63–1,65) | 1,68 (1,67–1,69) | 62,52 (62,43–62,83) | 64,94 (64,65–65,57) |
-| 4.096 | 16 | 65 | 1,62 (1,61–1,63) | 1,65 (1,64–1,65) | 93,51 (93,32–94,02) | 95,95 (95,84–96,09) |
-| 4.096 | 16 | 87 | 1,70 (1,70–1,71) | 1,71 (1,70–1,71) | 149,75 (149,45–151,42) | 152,47 (152,17–153,53) |
-| 8.192 | 1 | – | 2,31 (2,31–2,32) | – | – | – |
-| 8.192 | 4 | 44 | 2,05 (2,05–2,05) | 2,31 (2,30–2,31) | 62,26 (62,24–62,39) | 64,99 (64,93–65,44) |
-| 8.192 | 4 | 65 | 2,15 (2,15–2,16) | 2,20 (2,20–2,21) | 94,08 (93,35–95,04) | 96,38 (96,33–96,45) |
-| 8.192 | 4 | 87 | 2,26 (2,24–2,28) | 2,27 (2,26–2,28) | 143,85 (143,62–144,22) | 147,14 (147,07–147,99) |
-| 8.192 | 16 | 44 | 1,82 (1,81–1,83) | 1,83 (1,83–1,85) | 62,62 (62,57–62,80) | 64,87 (64,79–64,97) |
-| 8.192 | 16 | 65 | 1,96 (1,95–1,98) | 1,83 (1,83–1,84) | 93,47 (93,25–93,95) | 99,18 (99,02–100,52) |
-| 8.192 | 16 | 87 | 1,86 (1,82–1,98) | 1,88 (1,87–1,89) | 145,19 (144,46–146,32) | 147,12 (146,66–148,46) |
-
-## Padrão × endereços nos nós: caminho complementar (µs por módulo)
-
-| Módulos | Raízes | Padrão (µs) | Com endereços (µs) | Com endereços / padrão |
+| ML-DSA | Módulos por pacote | Por pacote (bytes) | Por módulo (bytes) | Razão (módulo ÷ pacote) |
 | ---: | ---: | ---: | ---: | ---: |
-| 128 | 4 | 1,11 | 1,12 | 1,00 |
-| 128 | 16 | 0,72 | 0,73 | 1,01 |
-| 1.024 | 4 | 1,57 | 1,69 | 1,07 |
-| 1.024 | 16 | 1,20 | 1,18 | 0,99 |
-| 4.096 | 4 | 1,90 | 2,09 | 1,10 |
-| 4.096 | 16 | 1,68 | 1,67 | 1,00 |
-| 8.192 | 4 | 2,31 | 2,16 | 0,94 |
-| 8.192 | 16 | 1,83 | 1,97 | 1,07 |
+| 44 | 1 | 2.562 | 2.565 | 1,00 |
+| 44 | 2 | 2.598 | 5.130 | 1,97 |
+| 44 | 5 | 3.026 | 12.825 | 4,24 |
+| 44 | 10 | 3.846 | 25.650 | 6,67 |
+| 65 | 1 | 3.451 | 3.454 | 1,00 |
+| 65 | 2 | 3.487 | 6.908 | 1,98 |
+| 65 | 5 | 3.915 | 17.270 | 4,41 |
+| 65 | 10 | 4.735 | 34.540 | 7,29 |
+| 87 | 1 | 4.769 | 4.772 | 1,00 |
+| 87 | 2 | 4.805 | 9.544 | 1,99 |
+| 87 | 5 | 5.233 | 23.860 | 4,56 |
+| 87 | 10 | 6.053 | 47.720 | 7,88 |
 
-## Tempo para verificar o conjunto inteiro, variante padrão (ms)
+![Bytes de autenticação por módulo](figuras/bytes-por-modulo.svg)
 
-Soma, operação por operação, de itens vezes a mediana do tempo por item. A verificação complementar da API atual confere o manifesto a cada módulo. Na última coluna o manifesto é conferido uma vez por raiz e cada módulo só sobe o caminho.
+## Tempo do trecho complementar
 
-| Módulos | Raízes | ML-DSA | Uma raiz, como o patch (ms) | Manifesto a cada módulo (ms) | Manifesto uma vez por raiz (ms) |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 | 4 | 44 | 0,20 | 6,18 | 0,33 |
-| 128 | 4 | 65 | 0,20 | 9,17 | 0,42 |
-| 128 | 4 | 87 | 0,20 | 14,55 | 0,58 |
-| 128 | 16 | 44 | 0,20 | 7,68 | 1,03 |
-| 128 | 16 | 65 | 0,20 | 11,42 | 1,50 |
-| 128 | 16 | 87 | 0,20 | 17,89 | 2,30 |
-| 1.024 | 4 | 44 | 2,00 | 50,78 | 1,80 |
-| 1.024 | 4 | 65 | 2,00 | 74,01 | 1,82 |
-| 1.024 | 4 | 87 | 2,00 | 119,17 | 2,02 |
-| 1.024 | 16 | 44 | 2,00 | 61,89 | 2,17 |
-| 1.024 | 16 | 65 | 2,00 | 92,56 | 2,96 |
-| 1.024 | 16 | 87 | 2,00 | 141,33 | 3,64 |
-| 4.096 | 4 | 44 | 9,12 | 200,78 | 7,96 |
-| 4.096 | 4 | 65 | 9,12 | 298,09 | 8,70 |
-| 4.096 | 4 | 87 | 9,12 | 455,92 | 8,63 |
-| 4.096 | 16 | 44 | 9,12 | 249,78 | 7,79 |
-| 4.096 | 16 | 65 | 9,12 | 368,86 | 8,15 |
-| 4.096 | 16 | 87 | 9,12 | 585,91 | 9,24 |
-| 8.192 | 4 | 44 | 18,96 | 403,52 | 18,55 |
-| 8.192 | 4 | 65 | 18,96 | 596,54 | 18,23 |
-| 8.192 | 4 | 87 | 18,96 | 908,68 | 19,02 |
-| 8.192 | 16 | 44 | 18,96 | 499,12 | 15,96 |
-| 8.192 | 16 | 65 | 18,96 | 762,74 | 16,48 |
-| 8.192 | 16 | 87 | 18,96 | 1.130,85 | 17,53 |
+Mediana das 30 rodadas e, entre parênteses, o intervalo interquartil (Q1–Q3). A razão é o tempo por módulo dividido pelo tempo por pacote, nas medianas, sempre com duas casas decimais.
 
-## Memória, variante padrão
+![Tempo com pacotes de 10 módulos](figuras/tempo-10-modulos.svg)
 
-Pico de memória residente do processo do medidor, com as entradas carregadas, e tamanho do estado depois de aceitar todas as árvores.
+![Tempo com pacotes de 1 módulo](figuras/tempo-1-modulo.svg)
 
-| Módulos | Raízes | ML-DSA | Pico do processo (KiB) | Entradas lidas (KiB) | Estado (bytes) |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 | 1 | – | 5.924 | 36 | 0 |
-| 128 | 4 | 44 | 6.316 | 43 | 2.618 |
-| 128 | 4 | 65 | 6.348 | 49 | 3.507 |
-| 128 | 4 | 87 | 6.392 | 57 | 4.825 |
-| 128 | 16 | 44 | 6.340 | 80 | 3.290 |
-| 128 | 16 | 65 | 6.388 | 104 | 4.179 |
-| 128 | 16 | 87 | 6.456 | 135 | 5.497 |
-| 1.024 | 1 | – | 6.328 | 389 | 0 |
-| 1.024 | 4 | 44 | 6.664 | 339 | 2.618 |
-| 1.024 | 4 | 65 | 6.696 | 345 | 3.507 |
-| 1.024 | 4 | 87 | 6.728 | 353 | 4.825 |
-| 1.024 | 16 | 44 | 6.644 | 321 | 3.290 |
-| 1.024 | 16 | 65 | 6.680 | 345 | 4.179 |
-| 1.024 | 16 | 87 | 6.748 | 375 | 5.497 |
-| 4.096 | 1 | – | 7.948 | 1.812 | 0 |
-| 4.096 | 4 | 44 | 8.084 | 1.571 | 2.618 |
-| 4.096 | 4 | 65 | 8.124 | 1.577 | 3.507 |
-| 4.096 | 4 | 87 | 8.156 | 1.584 | 4.825 |
-| 4.096 | 16 | 44 | 7.868 | 1.360 | 3.290 |
-| 4.096 | 16 | 65 | 7.932 | 1.384 | 4.179 |
-| 4.096 | 16 | 87 | 7.980 | 1.414 | 5.497 |
-| 8.192 | 1 | – | 10.244 | 3.880 | 0 |
-| 8.192 | 4 | 44 | 10.148 | 3.383 | 2.618 |
-| 8.192 | 4 | 65 | 10.168 | 3.388 | 3.507 |
-| 8.192 | 4 | 87 | 10.212 | 3.396 | 4.825 |
-| 8.192 | 16 | 44 | 9.696 | 2.916 | 3.290 |
-| 8.192 | 16 | 65 | 9.728 | 2.940 | 4.179 |
-| 8.192 | 16 | 87 | 9.812 | 2.970 | 5.497 |
+### ML-DSA-44, variante padrão
 
-## Variante com endereços: tempo por operação (µs)
+| Pacotes | Módulos por pacote | Por pacote (ms) | Por módulo (ms) | Razão (módulo ÷ pacote) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 0,06 (0,06–0,07) | 0,05 (0,05–0,06) | 0,84 |
+| 1 | 2 | 0,06 (0,06–0,07) | 0,10 (0,10–0,11) | 1,75 |
+| 1 | 5 | 0,07 (0,06–0,07) | 0,26 (0,25–0,26) | 3,74 |
+| 1 | 10 | 0,09 (0,08–0,09) | 0,51 (0,50–0,52) | 5,86 |
+| 2 | 1 | 0,11 (0,10–0,12) | 0,10 (0,10–0,11) | 0,96 |
+| 2 | 2 | 0,11 (0,11–0,12) | 0,20 (0,20–0,22) | 1,83 |
+| 2 | 5 | 0,13 (0,13–0,14) | 0,50 (0,49–0,51) | 3,87 |
+| 2 | 10 | 0,17 (0,16–0,17) | 1,01 (0,99–1,02) | 6,01 |
+| 4 | 1 | 0,21 (0,20–0,22) | 0,21 (0,20–0,22) | 1,00 |
+| 4 | 2 | 0,22 (0,22–0,23) | 0,41 (0,40–0,42) | 1,87 |
+| 4 | 5 | 0,25 (0,25–0,26) | 0,99 (0,99–1,01) | 3,96 |
+| 4 | 10 | 0,31 (0,31–0,32) | 1,99 (1,98–2,00) | 6,42 |
+| 8 | 1 | 0,41 (0,41–0,42) | 0,40 (0,40–0,41) | 0,97 |
+| 8 | 2 | 0,43 (0,43–0,44) | 0,80 (0,79–0,81) | 1,85 |
+| 8 | 5 | 0,50 (0,50–0,51) | 1,99 (1,98–2,00) | 3,98 |
+| 8 | 10 | 0,65 (0,64–0,66) | 4,04 (4,01–4,10) | 6,24 |
+| 16 | 1 | 0,83 (0,82–0,85) | 0,80 (0,79–0,82) | 0,97 |
+| 16 | 2 | 0,87 (0,86–0,89) | 1,60 (1,59–1,64) | 1,83 |
+| 16 | 5 | 1,06 (1,04–1,09) | 4,04 (4,00–4,06) | 3,82 |
+| 16 | 10 | 1,39 (1,37–1,42) | 8,15 (8,10–8,24) | 5,86 |
 
-| Módulos | Raízes | ML-DSA | Raiz principal | Caminho complementar | Manifesto | Complementar completa |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 | 1 | – | 1,58 (1,55–1,59) | – | – | – |
-| 128 | 4 | 44 | 1,10 (1,09–1,10) | 1,12 (1,11–1,12) | 62,47 (62,33–62,81) | 64,08 (63,95–64,24) |
-| 128 | 4 | 65 | 1,06 (1,06–1,07) | 1,04 (1,04–1,04) | 93,59 (93,36–93,91) | 95,04 (94,88–95,27) |
-| 128 | 4 | 87 | 1,03 (1,03–1,03) | 1,06 (1,06–1,06) | 149,51 (149,07–150,34) | 151,20 (151,00–151,44) |
-| 128 | 16 | 44 | 0,70 (0,70–0,70) | 0,73 (0,73–0,74) | 62,46 (62,36–62,67) | 63,63 (63,49–63,78) |
-| 128 | 16 | 65 | 0,75 (0,75–0,76) | 0,78 (0,77–0,79) | 93,75 (93,55–94,15) | 94,85 (94,69–95,21) |
-| 128 | 16 | 87 | 0,75 (0,75–0,77) | 0,73 (0,73–0,74) | 144,14 (143,93–144,78) | 145,53 (145,48–145,75) |
-| 1.024 | 1 | – | 2,21 (2,20–2,22) | – | – | – |
-| 1.024 | 4 | 44 | 1,67 (1,67–1,68) | 1,69 (1,68–1,69) | 63,69 (63,56–64,00) | 65,67 (65,60–65,76) |
-| 1.024 | 4 | 65 | 1,54 (1,54–1,54) | 1,57 (1,57–1,58) | 93,31 (93,27–93,46) | 95,65 (95,60–95,74) |
-| 1.024 | 4 | 87 | 1,50 (1,48–1,52) | 1,56 (1,54–1,57) | 149,55 (149,15–150,06) | 151,73 (151,65–151,92) |
-| 1.024 | 16 | 44 | 1,15 (1,15–1,16) | 1,18 (1,18–1,19) | 62,44 (62,40–62,77) | 64,14 (64,10–64,30) |
-| 1.024 | 16 | 65 | 1,27 (1,26–1,27) | 1,39 (1,38–1,40) | 93,35 (93,20–93,57) | 95,46 (95,41–95,53) |
-| 1.024 | 16 | 87 | 1,34 (1,33–1,34) | 1,36 (1,36–1,36) | 144,26 (143,83–144,76) | 147,44 (146,25–150,61) |
-| 4.096 | 1 | – | 2,19 (2,19–2,21) | – | – | – |
-| 4.096 | 4 | 44 | 1,95 (1,92–1,97) | 2,09 (2,08–2,09) | 63,14 (62,78–63,95) | 65,68 (65,02–66,28) |
-| 4.096 | 4 | 65 | 2,04 (2,03–2,06) | 2,07 (2,03–2,09) | 94,39 (93,84–95,63) | 96,86 (96,29–97,42) |
-| 4.096 | 4 | 87 | 2,03 (2,03–2,04) | 2,04 (2,03–2,05) | 149,25 (149,07–150,07) | 152,36 (152,28–152,53) |
-| 4.096 | 16 | 44 | 1,62 (1,60–1,63) | 1,67 (1,67–1,68) | 63,31 (63,23–63,73) | 65,38 (65,32–65,48) |
-| 4.096 | 16 | 65 | 1,62 (1,62–1,63) | 1,67 (1,66–1,67) | 93,79 (93,47–94,27) | 96,04 (95,81–97,03) |
-| 4.096 | 16 | 87 | 1,55 (1,54–1,57) | 1,61 (1,60–1,62) | 145,25 (145,00–145,55) | 147,90 (147,86–148,08) |
-| 8.192 | 1 | – | 2,45 (2,43–2,54) | – | – | – |
-| 8.192 | 4 | 44 | 2,21 (2,20–2,22) | 2,16 (2,16–2,17) | 62,31 (62,26–62,43) | 67,14 (66,74–68,31) |
-| 8.192 | 4 | 65 | 2,22 (2,21–2,24) | 2,27 (2,26–2,27) | 95,89 (95,78–95,99) | 96,54 (96,39–97,41) |
-| 8.192 | 4 | 87 | 2,25 (2,25–2,26) | 2,27 (2,27–2,29) | 144,19 (143,88–146,20) | 147,31 (146,91–148,38) |
-| 8.192 | 16 | 44 | 1,93 (1,92–1,95) | 1,97 (1,95–1,99) | 62,57 (62,40–62,82) | 64,88 (64,81–65,32) |
-| 8.192 | 16 | 65 | 1,78 (1,76–1,81) | 1,85 (1,84–1,85) | 94,04 (93,58–94,52) | 96,13 (96,05–96,51) |
-| 8.192 | 16 | 87 | 1,90 (1,90–1,91) | 1,93 (1,93–1,94) | 149,18 (148,57–150,10) | 150,84 (150,74–151,01) |
+### ML-DSA-65, variante padrão
+
+| Pacotes | Módulos por pacote | Por pacote (ms) | Por módulo (ms) | Razão (módulo ÷ pacote) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 0,08 (0,08–0,09) | 0,08 (0,08–0,09) | 0,99 |
+| 1 | 2 | 0,09 (0,08–0,09) | 0,15 (0,15–0,17) | 1,80 |
+| 1 | 5 | 0,10 (0,09–0,10) | 0,39 (0,38–0,39) | 4,09 |
+| 1 | 10 | 0,12 (0,11–0,12) | 0,75 (0,74–0,77) | 6,56 |
+| 2 | 1 | 0,16 (0,15–0,17) | 0,15 (0,15–0,16) | 0,98 |
+| 2 | 2 | 0,17 (0,16–0,17) | 0,30 (0,30–0,31) | 1,85 |
+| 2 | 5 | 0,19 (0,18–0,20) | 0,77 (0,76–0,80) | 4,07 |
+| 2 | 10 | 0,23 (0,22–0,23) | 1,52 (1,50–1,53) | 6,69 |
+| 4 | 1 | 0,31 (0,31–0,33) | 0,31 (0,30–0,33) | 1,00 |
+| 4 | 2 | 0,33 (0,32–0,33) | 0,61 (0,60–0,62) | 1,87 |
+| 4 | 5 | 0,36 (0,36–0,36) | 1,49 (1,48–1,51) | 4,17 |
+| 4 | 10 | 0,43 (0,43–0,44) | 2,98 (2,97–3,03) | 6,92 |
+| 8 | 1 | 0,61 (0,61–0,63) | 0,60 (0,59–0,62) | 0,97 |
+| 8 | 2 | 0,65 (0,64–0,66) | 1,20 (1,19–1,21) | 1,85 |
+| 8 | 5 | 0,72 (0,72–0,73) | 2,99 (2,98–3,00) | 4,14 |
+| 8 | 10 | 0,89 (0,88–0,91) | 6,02 (5,99–6,08) | 6,73 |
+| 16 | 1 | 1,24 (1,23–1,26) | 1,21 (1,19–1,24) | 0,97 |
+| 16 | 2 | 1,29 (1,28–1,30) | 2,40 (2,38–2,42) | 1,86 |
+| 16 | 5 | 1,47 (1,45–1,49) | 6,05 (6,00–6,13) | 4,11 |
+| 16 | 10 | 1,87 (1,84–1,91) | 12,13 (12,09–12,29) | 6,49 |
+
+### ML-DSA-87, variante padrão
+
+| Pacotes | Módulos por pacote | Por pacote (ms) | Por módulo (ms) | Razão (módulo ÷ pacote) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 0,12 (0,12–0,13) | 0,12 (0,12–0,13) | 0,97 |
+| 1 | 2 | 0,13 (0,12–0,14) | 0,24 (0,23–0,25) | 1,89 |
+| 1 | 5 | 0,14 (0,14–0,16) | 0,59 (0,58–0,60) | 4,08 |
+| 1 | 10 | 0,15 (0,15–0,16) | 1,16 (1,15–1,19) | 7,50 |
+| 2 | 1 | 0,24 (0,24–0,25) | 0,24 (0,23–0,25) | 0,97 |
+| 2 | 2 | 0,25 (0,24–0,26) | 0,48 (0,47–0,49) | 1,90 |
+| 2 | 5 | 0,28 (0,28–0,29) | 1,18 (1,16–1,23) | 4,16 |
+| 2 | 10 | 0,31 (0,31–0,32) | 2,33 (2,31–2,35) | 7,41 |
+| 4 | 1 | 0,48 (0,47–0,50) | 0,47 (0,46–0,48) | 0,97 |
+| 4 | 2 | 0,49 (0,49–0,51) | 0,92 (0,92–0,94) | 1,88 |
+| 4 | 5 | 0,53 (0,53–0,54) | 2,30 (2,30–2,32) | 4,31 |
+| 4 | 10 | 0,62 (0,61–0,63) | 4,65 (4,63–4,68) | 7,53 |
+| 8 | 1 | 0,95 (0,94–0,97) | 0,93 (0,92–0,94) | 0,98 |
+| 8 | 2 | 0,98 (0,97–0,99) | 1,85 (1,85–1,87) | 1,89 |
+| 8 | 5 | 1,07 (1,06–1,08) | 4,67 (4,63–4,77) | 4,38 |
+| 8 | 10 | 1,27 (1,26–1,29) | 9,29 (9,27–9,44) | 7,32 |
+| 16 | 1 | 1,90 (1,89–1,93) | 1,88 (1,85–1,91) | 0,99 |
+| 16 | 2 | 1,96 (1,94–1,99) | 3,77 (3,70–3,81) | 1,92 |
+| 16 | 5 | 2,17 (2,15–2,20) | 9,38 (9,30–9,55) | 4,32 |
+| 16 | 10 | 2,62 (2,59–2,65) | 18,67 (18,62–19,20) | 7,13 |
+
+## Cargas mistas
+
+Pacotes ELF sintéticos de tamanhos heterogêneos, verificados na ordem indicada.
+
+| Carga (módulos por pacote) | ML-DSA | Por pacote (bytes) | Por módulo (bytes) | Por pacote (ms) | Por módulo (ms) | Razão do tempo |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1+2+5+10 | 44 | 12.032 | 46.170 | 0,25 (0,24–0,26) | 0,91 (0,90–0,92) | 3,70 |
+| 1+2+5+10 | 65 | 15.588 | 62.172 | 0,36 (0,36–0,38) | 1,35 (1,34–1,37) | 3,73 |
+| 1+2+5+10 | 87 | 20.860 | 85.896 | 0,54 (0,53–0,55) | 2,11 (2,09–2,15) | 3,90 |
+| 14+5+2 | 44 | 9.998 | 53.865 | 0,21 (0,20–0,22) | 1,06 (1,04–1,07) | 5,06 |
+| 14+5+2 | 65 | 12.665 | 72.534 | 0,29 (0,29–0,31) | 1,59 (1,57–1,62) | 5,41 |
+| 14+5+2 | 87 | 16.619 | 100.212 | 0,43 (0,42–0,44) | 2,46 (2,45–2,49) | 5,73 |
+| 2+5 | 44 | 5.624 | 17.955 | 0,13 (0,12–0,13) | 0,36 (0,35–0,37) | 2,82 |
+| 2+5 | 65 | 7.402 | 24.178 | 0,17 (0,17–0,18) | 0,53 (0,52–0,55) | 3,06 |
+| 2+5 | 87 | 10.038 | 33.404 | 0,26 (0,26–0,27) | 0,82 (0,81–0,85) | 3,13 |
+
+## Pacotes reais do Ubuntu 26.04
+
+Corpus fixo do kernel `7.0.0-43-generic` (`amd64`), com 6.901 módulos na árvore principal (`linux-modules`) e três pacotes complementares reais: IPU6 (14 módulos, 0,81 MB), NVIDIA 580 Open (5 módulos, 25,74 MB) e OpenZFS (2 módulos, 10,71 MB). A proveniência e o SHA-256 de cada `.deb` estão em `bench/dados/proveniencia.csv`. Ambiente da coleta: Debian GNU/Linux 13 (trixie) em aarch64, com cc (Debian 14.2.0-19) 14.2.0 e OpenSSL 3.5.9 29 Sep 2026. Nota: estes dados de pacotes reais foram coletados em `aarch64` sobre o snapshot do Ubuntu 26.04 na especificação v1 (`AMMF` 98 B / `AMMS` 137 B); a diferença para a v2 é de +8 bytes por manifesto/declaração e uma leitura de `.modinfo` ELF (~1–2 µs), desprezível frente aos 22 ms de SHA-256 dos 36,45 MB de binários. O workflow `.github/workflows/benchmark-x86_64.yml` reproduz a rodada completa em Linux `x86_64`.
+
+| Pacotes | Módulos por pacote | Binários (MB) | Por pacote (bytes) | Por módulo (bytes) | Por pacote (ms) | Por módulo (ms) | Razão do tempo |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| IPU6 | 14 | 0,81 | 4.366 | 35.798 | 0,71 (0,70–0,73) | 2,17 (2,16–2,20) | 3,06 |
+| NVIDIA e ZFS | 5+2 | 36,45 | 5.608 | 17.899 | 21,82 (21,80–21,83) | 22,54 (22,41–23,21) | 1,03 |
+| IPU6, NVIDIA e ZFS | 14+5+2 | 37,26 | 9.974 | 53.697 | 22,48 (22,46–22,50) | 24,53 (24,51–24,55) | 1,09 |
+
+Em pacotes com binários grandes (NVIDIA + ZFS, 36,45 MB), o tempo nas duas rotas é dominado pelo SHA-256 dos próprios módulos `.ko` (~22 ms). Isso evidencia que a principal contribuição da arquitetura em pacotes reais não está em economizar frações de milissegundo na verificação, mas na camada de autorização por componente/nome ELF, admissão pré-carga, anti-rollback, defesa contra congelamento, revogação monotônica e na redução de assinaturas no HSM da distribuição (1 por versão de pacote).
+
+![Bytes de autenticação nos pacotes reais](figuras/pacotes-reais-bytes.svg)
+
+![Tempo nos pacotes reais](figuras/pacotes-reais-tempo.svg)
+
+## Memória e estado
+
+Pico de memória residente do processo do medidor com 16 pacotes de 10 módulos (inclui árvore principal, entradas e `libcrypto`). No formato `AMES` v3, ambas as rotas usam registros fixos de 76 bytes por árvore (com comprovante zerado na linha de base), resultando no mesmo tamanho de estado.
+
+| ML-DSA | Rota | Pico de memória (MiB) | Estado final (bytes) |
+| ---: | --- | ---: | ---: |
+| 44 | Por pacote | 6,81 | 3.874 |
+| 44 | Por módulo | 7,17 | 3.874 |
+| 65 | Por pacote | 6,88 | 4.763 |
+| 65 | Por módulo | 7,36 | 4.763 |
+| 87 | Por pacote | 6,97 | 6.081 |
+| 87 | Por módulo | 7,59 | 6.081 |
+
+## Variante com endereços nos nós internos (`0x04`)
+
+Razão entre o tempo da variante com endereços nos nós e o da variante padrão, nas medianas das 60 configurações da grade completa. Como os nós de 65 bytes (`0x02`) e 74 bytes (`0x04`) cabem igualmente em dois blocos SHA-256, o custo computacional é equivalente.
+
+| Rota | Configurações | Mínima | Mediana | Máxima |
+| --- | ---: | ---: | ---: | ---: |
+| Por pacote | 60 | 0,93 | 1,01 | 1,13 |
+| Por módulo | 60 | 0,97 | 1,00 | 1,12 |

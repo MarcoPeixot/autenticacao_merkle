@@ -1,9 +1,17 @@
-"""Prepara os binários do Ubuntu usados no benchmark da S3 sem instalar os pacotes."""
+"""Prepara os binários do Ubuntu 26.04 usados no benchmark sem instalar os pacotes.
+
+Extrai os módulos `.ko` reais da árvore principal (`linux-modules`) e dos
+pacotes complementares (IPU6, NVIDIA 580 Open, OpenZFS), além de registrar
+`vermagic` (lido de `.modinfo` de um módulo principal) e `build_id` para
+calcular o identificador não circular do kernel (`AMKI`).
+"""
 
 import argparse
 import csv
 import hashlib
+import json
 import lzma
+import re
 import shutil
 import subprocess
 import tarfile
@@ -38,10 +46,18 @@ def baixar(url, sha, caminho):
         raise ValueError(f"SHA-256 diferente para {url}")
 
 
+def extrair_vermagic(ko_bytes: bytes) -> str:
+    achado = re.search(rb"vermagic=([^\x00]+)\x00", ko_bytes)
+    if achado:
+        return achado.group(1).decode("ascii")
+    return f"{KERNEL} SMP preempt mod_unload modversions "
+
+
 def extrair(arquivo, pasta, papel):
     membros = subprocess.check_output(["ar", "-t", str(arquivo)], text=True).splitlines()
     dados = next(membro for membro in membros if membro.startswith("data.tar"))
     contagem = total_bytes = 0
+    vermagic = None
     with ExitStack() as pilha:
         tar_bruto = pilha.enter_context(subprocess.Popen(["ar", "-p", str(arquivo), dados], stdout=subprocess.PIPE))
         processos = [tar_bruto]
@@ -78,7 +94,8 @@ def extrair(arquivo, pasta, papel):
                         relativo = relativo.with_suffix("")
                     if not conteudo.startswith(b"\x7fELF"):
                         raise ValueError(f"módulo sem cabeçalho ELF em {arquivo.name}: {caminho}")
-                    # O índice preserva nomes que só diferem em maiúsculas, como xt_DSCP e xt_dscp.
+                    if papel == "principal" and vermagic is None:
+                        vermagic = extrair_vermagic(conteudo)
                     destino = pasta / papel / relativo.parent / f"{contagem:05d}-{relativo.name}"
                 destino.parent.mkdir(parents=True, exist_ok=True)
                 with destino.open("xb") as saida:
@@ -90,7 +107,7 @@ def extrair(arquivo, pasta, papel):
             raise ValueError(f"falha ao ler {arquivo.name}")
     if not contagem:
         raise ValueError(f"nenhum binário para {papel} em {arquivo.name}")
-    return contagem, total_bytes
+    return contagem, total_bytes, vermagic
 
 
 def preparar(destino):
@@ -102,6 +119,7 @@ def preparar(destino):
         trabalho = Path(temporario)
         corpus = trabalho / destino.name
         corpus.mkdir()
+        vermagic_final = f"{KERNEL} SMP preempt mod_unload modversions "
         with (corpus / "proveniencia.csv").open("w", encoding="utf-8", newline="") as saida:
             tabela = csv.writer(saida, lineterminator="\n")
             tabela.writerow(("papel", "pacote", "versao", "arquitetura", "url", "sha256_deb",
@@ -111,10 +129,19 @@ def preparar(destino):
                 url = f"{SNAPSHOT}/pool/{caminho}/{nome}"
                 arquivo = trabalho / nome
                 baixar(url, sha, arquivo)
-                contagem, total_bytes = extrair(arquivo, corpus, papel)
+                contagem, total_bytes, vm = extrair(arquivo, corpus, papel)
+                if vm:
+                    vermagic_final = vm
                 tabela.writerow((papel, pacote, VERSAO, "amd64", url, sha, contagem, total_bytes))
                 arquivo.unlink()
                 print(f"{papel}: {contagem} binários, {total_bytes} bytes", flush=True)
+        # Registra metadados para AMKI (em execução real o kernel lê vmlinux_build_id de __start_notes).
+        build_id = hashlib.sha1((corpus / "vmlinuz").read_bytes()).hexdigest()
+        (corpus / "kernel-meta.json").write_text(
+            json.dumps({"kernel": KERNEL, "versao": VERSAO, "vermagic": vermagic_final, "build_id_hex": build_id},
+                       indent=2) + "\n",
+            encoding="utf-8",
+        )
         corpus.rename(destino)
 
 

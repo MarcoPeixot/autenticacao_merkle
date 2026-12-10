@@ -9,8 +9,8 @@ VERIFICADOR = $(BUILD_DIR)/verificar
 VARIANTE = $(BUILD_DIR)/verificar-enderecos
 INSTRUMENTADO = $(BUILD_DIR)/verificar-contagem
 CONTADOR = ../tools/contar_ml_dsa.c
-FONTES = main.c merkle.c mrauth.c formatos.c arquivos.c
-CABECALHOS = merkle.h mrauth.h formatos.h arquivos.h bytes.h
+FONTES = main.c merkle.c mrauth.c formatos.c elf.c arquivos.c
+CABECALHOS = merkle.h mrauth.h formatos.h elf.h arquivos.h bytes.h
 
 .PHONY: all enderecos test
 all: $(VERIFICADOR)

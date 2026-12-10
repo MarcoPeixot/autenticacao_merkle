@@ -1,66 +1,105 @@
-# Conta do ataque multi-alvo
+# Conta do ataque multi-alvo e segunda pré-imagem em mensagens longas
 
-Com a folha do patch, o ataque multi-alvo ganha um fator igual ao número de raízes. Com a folha complementar da especificação, que leva o número da árvore, não ganha nada. Com 16 raízes no formato do patch, a segunda pré-imagem custa 2^252 operações clássicas e cerca de 2^126 consultas quânticas. Com a nossa folha, continua em 2^256 e 2^128, o mesmo que atacar um alvo só.
+Este documento reúne a análise quantitativa da resistência à segunda pré-imagem
+do esquema de Merkle: (1) por que o ataque multi-alvo dentro de uma árvore não
+dá ganho e entre $k$ árvores dá ganho $k$ apenas na folha do patch; (2) os
+limites clássico e quântico de Hülsing, Rijneveld e Song (PKC 2016); e (3) o
+efeito dos ataques genéricos de segunda pré-imagem em mensagens longas
+(**Kelsey e Schneier, EUROCRYPT 2005**) quando os módulos `.ko` têm dezenas de
+megabytes.
 
-## O ataque
+## 1. Alvo único intra-árvore e ganho $k$ entre árvores
 
-Só conta como ataque uma prova completa, com posição e irmãos, que o verificador aceite para um módulo que ninguém autorizou. As raízes são as dos manifestos honestos, porque forjar um manifesto é quebrar o ML-DSA (V1 no [modelo](modelo-de-ameacas.md)). Sobra achar uma prova que feche numa dessas raízes.
+Numa prova aceita (`R1` ou `R4`+`R5`), o verificador recalcula a folha com a
+posição `pos` declarada (32 bits) e sobe exatamente $d = \max(1, \lceil \log_2 N \rceil)$
+níveis até a raiz assinada. Comparando de cima para baixo com a árvore honesta,
+no nível mais alto $\ell$ em que a entrada difere e a saída coincide, o atacante
+encontra uma segunda pré-imagem do nó honesto no nível $\ell$ e índice
+$\lfloor \text{pos} / 2^\ell \rfloor$.
 
-## Limites genéricos
+- **Dentro de uma árvore ($k = 1$):** como `pos` entra integralmente na folha e
+  $d$ é fixo, o alvo de cada consulta fica determinado antes dela. Coincidir com
+  outro nó do mesmo nível ou de outro nível não fecha a prova (Lemas 1 e 2 em
+  [`argumento-de-seguranca.md`](argumento-de-seguranca.md)). O problema é SPR de
+  alvo único: vantagem clássica $(q + 1)/2^n$ e quântica $\Theta((q + 1)^2/2^n)$
+  (Hülsing, Rijneveld e Song, PKC 2016, tabela 1).
+- **Entre $k$ árvores:** na folha do patch (`0x01 ‖ pos ‖ módulo`), o número da
+  árvore não entra na folha, logo uma mesma cadeia pode visar o nó daquela
+  posição em qualquer uma das $k$ árvores de mesma profundidade (SM-SPR com
+  $p = k$ alvos): vantagem clássica $(q + 1)\cdot k / 2^n$ e quântica
+  $\Theta((q + 1)^2 \cdot k / 2^n)$.
+- **Com o número da árvore na folha complementar (`0x03 ‖ árvore ‖ pos ‖ componente ‖ geração ‖ módulo`):**
+  cada consulta volta a ter um único alvo útil ($p = 1$), eliminando o ganho
+  multi-alvo entre árvores sem modificar os nós internos nem aumentar a prova.
 
-Hülsing, Rijneveld e Song (2016, tabela 1) dão a chance de sucesso de um atacante que faz `q` consultas a um hash de `n` bits:
+| Folha | Alvos úteis por consulta ($p$) | Ganho medido (16 árvores, 14 bits) | Nós internos (clássico / quântico) |
+| --- | ---: | ---: | --- |
+| Patch (`0x01 ‖ pos ‖ m`) | $k$ ($16$ com 16 raízes) | 16,8 | $2^{252}$ / $\approx 2^{126}$ |
+| Sem posição (controle experimental) | $k \cdot N/2$ ($512$) | 512,5 | $2^{247}$ / $\approx 2^{123,5}$ |
+| Complementar (`0x03 ‖ t ‖ pos ‖ c ‖ g ‖ m`) | $1$ | 1,1 | $2^{256}$ / $\approx 2^{128}$ |
 
-| Problema | Clássico | Quântico |
-| --- | --- | --- |
-| Segunda pré-imagem, um alvo (SPR) | (q + 1) / 2^n | Θ((q + 1)² / 2^n) |
-| Segunda pré-imagem, uma função e `p` alvos (SM-SPR) | (q + 1)·p / 2^n | Θ((q + 1)²·p / 2^n) |
-| Segunda pré-imagem, uma função diferente por alvo (MM-SPR) | (q + 1) / 2^n | Θ((q + 1)² / 2^n) |
+## 2. Segunda pré-imagem em mensagens longas (Kelsey–Schneier, 2005)
 
-Para ter sucesso com probabilidade constante, o atacante precisa de cerca de 2^n / p consultas clássicas e √(2^n / p) quânticas. O que importa é quantos alvos cada consulta consegue acertar de forma útil.
+O limite nominal de $2^{256}$ consultas clássicas **não se sustenta** para a
+folha quando o módulo `.ko` é grande, porque o SHA-256 segue a construção
+iterada Merkle–Damgård (estado interno de $n = 256$ bits igual à saída, blocos
+de 64 bytes = $2^6$ B).
 
-## Dentro de uma árvore, um alvo por consulta
+Para uma mensagem-alvo de $L = 2^k$ blocos de compressão, **Kelsey e Schneier
+(EUROCRYPT 2005)** constroem mensagens expansíveis de comprimentos variáveis
+que colidem num estado intermediário $h_{\text{exp}}$ (custo $\approx k \cdot 2^{n/2 + 1}$)
+e buscam um bloco de ligação que atinja qualquer um dos $2^k$ estados
+encadeados intermediários da mensagem original (custo $\approx 2^{n - k + 1}$):
 
-Numa prova aceita, o verificador recalcula a folha com a posição `pos` declarada e sobe até a raiz, um nível por hash. Compare, de cima para baixo, o que o verificador calculou com a árvore honesta. No nível mais alto em que a entrada do hash difere da honesta e a saída coincide, o atacante achou uma segunda pré-imagem do nó honesto daquela posição: o nó do nível `ℓ` e índice `pos / 2^ℓ`, arredondado para baixo. Se nenhuma entrada difere, o módulo é o honesto e não há ataque.
+$$W_{\text{clássico}}(n, k) \approx k \cdot 2^{n/2 + 1} + 2^{n - k + 1}$$
 
-O alvo de cada consulta está fixado antes dela. A posição entra no hash da folha, e o tamanho da prova é fixo (R7). Por isso, uma saída que coincida com outro nó do mesmo nível não serve: para usá-la, a posição teria de ser outra, e a folha mudaria. Um nó de outro nível exigiria outro tamanho de prova. Cada consulta tem um único alvo útil, e o caso é o de um alvo só: chance (q + 1) / 2^n no clássico.
+Aplicando aos módulos reais do corpus Ubuntu 26.04 (`kernel 7.0.0-43-generic`):
 
-No quântico, o raciocínio dá uma busca em que cada entrada tem um único valor de saída útil, com densidade de 2^-n soluções. Pela mesma técnica de Hülsing, Rijneveld e Song, o custo esperado é Θ((q + 1)² / 2^n). Não escrevemos essa redução formalmente: é um argumento, e fica marcado como tal no artigo.
+| Tamanho do módulo `.ko` | Blocos SHA-256 ($L = \lceil (M+21)/64 \rceil$) | $k = \log_2 L$ | Custo clássico Kelsey–Schneier | Perda frente a $2^{256}$ |
+| --- | ---: | ---: | --- | ---: |
+| 64 KB (driver pequeno, ex. IPU6) | $\approx 1.024$ | $10{,}0$ | $\approx 2^{247}$ | $\approx 9$ bits |
+| 1 MB (módulo médio) | $\approx 16.384$ | $14{,}0$ | $\approx 2^{243}$ | $\approx 13$ bits |
+| 10,7 MB (OpenZFS, `zfs.ko`) | $\approx 175.000$ | $17{,}4$ | $\approx 2^{240}$ | $\approx 16$ bits |
+| 25,7 MB (pacote NVIDIA 580 Open) | $\approx 402.000$ | $18{,}6$ | $\approx 2^{238}$ | $\approx 18$ bits |
+| 32 MB (módulo único grande) | $524.288 = 2^{19}$ | $19{,}0$ | $\approx 2^{238}$ | $\approx 18$ bits |
 
-O experimento confirma o caso clássico: com hash truncado a 14 bits e 63 nós internos como alvo, o ganho medido foi 1,0 ([`hipoteses.md`](hipoteses.md), H1).
+**Implicações diretas para o esquema:**
+1. **Nós internos vs. folha:** nos nós internos (`0x02` de 65 B ou `0x04` de
+   74 B), cada entrada cabe em apenas $L = 2$ blocos ($k = 1$), portanto
+   Kelsey–Schneier não se aplica e o custo permanece em $2^{256}$ clássico.
+   A redução ocorre exclusivamente no **hash da folha** sobre o binário `.ko`
+   completo.
+2. **Magnitude relativa:** em um módulo de ~32 MB, o efeito de mensagem longa
+   do próprio SHA-256 reduz a margem em ~18 bits ($2^{256} \to 2^{238}$), mais
+   de quatro vezes a perda de 4 bits que o multi-alvo entre 16 raízes causaria
+   na folha do patch ($2^{256} \to 2^{252}$). No caso quântico, a ligação aos
+   $2^k$ estados encadeados por busca de Grover reduz a etapa de busca de
+   $\Theta(2^{128})$ para $\Theta(2^{(256-k)/2}) \approx 2^{118,5}$ consultas
+   (além da construção de mensagens expansíveis).
+3. **Elo de colisão no estado:** além da folha, o resumo de manifesto (`R3`) e
+   o comprovante (`R2`) dependem de resistência a **colisão** de SHA-256
+   ($2^{128}$ clássico), que é o elo mais baixo do lado de hash — compatível
+   com ML-DSA-44 (categoria 2 do NIST) e ML-DSA-65 (categoria 3), e inferior à
+   categoria 5 (ML-DSA-87, 256 bits clássicos).
+4. **Mitigação para folhas longas (trabalhos futuros):** trocar apenas o hash
+   da folha por uma função *wide-pipe* ou esponja (SHA-3-256, SHAKE256 ou
+   SHA-512/256) elimina o ataque de Kelsey–Schneier mantendo a prova de 32 bytes.
+   Mantemos SHA-256 no protótipo para reutilizar a mesma primitiva do patch v5
+   e reportamos o limite efetivo $2^{256-k+1}$ em vez de $2^{256}$.
 
-## Entre árvores
+## 3. Variante com endereços nos nós (`0x04`)
 
-| Folha | O que fixa o alvo | Alvos úteis por consulta | Ganho medido (16 árvores) |
-| --- | --- | ---: | ---: |
-| Patch: `0x01 ‖ pos ‖ módulo` | A posição | Um por árvore de mesma profundidade | 16,8 |
-| Sem posição (variante do experimento) | Nada | Todos os nós do nível, em todas as árvores | 512,5 |
-| Especificação: `0x03 ‖ árvore ‖ pos ‖ componente ‖ geração ‖ módulo` | Posição e árvore | Um | 1,1 |
-
-Na folha do patch nada diz de qual árvore ela é. A mesma cadeia de hashes pode ser apresentada com o manifesto de qualquer árvore que tenha a profundidade certa. Por isso, cada consulta mira o nó daquela posição em todas as `k` árvores, e o caso vira SM-SPR com `p = k`. Com o número da árvore na folha, a cadeia só vale para a árvore escolhida antes da primeira consulta, e o caso volta a ser de um alvo só.
-
-O teto de 2^242 da proposta tratava todos os cerca de 2^14 nós como alvo. Isso só aconteceria sem a posição na folha e sem o tamanho fixo da prova.
-
-## Em bits (n = 256)
-
-| Folha | Raízes | Alvos úteis | Clássico | Quântico |
-| --- | ---: | ---: | ---: | ---: |
-| Patch | 1 | 1 | 2^256 | 2^128 |
-| Patch | 4 | 4 | 2^254 | 2^127 |
-| Patch | 16 | 16 | 2^252 | 2^126 |
-| Especificação, com o número da árvore | 16 | 1 | 2^256 | 2^128 |
-
-O quântico conta consultas, como a tabela de Hülsing, Rijneveld e Song, sem custo de memória nem limite de profundidade do circuito. Os 4 bits perdidos com 16 raízes no formato do patch só pesam se o grupo escolher o ML-DSA-87. Esse conjunto está na categoria 5 do NIST (FIPS 204, seção 4), definida pela busca da chave do AES-256. Nos outros dois conjuntos, a parte de hash não é o elo mais fraco.
-
-## Endereços nos nós compensam?
-
-A variante com endereços troca o nó por `0x04 ‖ árvore ‖ nível ‖ índice ‖ esquerdo ‖ direito`. Cada nó passa a usar uma função diferente, que é o caso MM-SPR da tabela, e o limite deixa de depender do argumento da posição. A prova fica mais simples, mas o número é o mesmo: 2^256 e 2^128.
-
-O custo de hash é igual. O SHA-256 processa blocos de 64 bytes, e a mensagem precisa de mais 9 bytes de preenchimento. O nó do patch tem 65 bytes (65 + 9 = 74) e o nó com endereço tem 74 (74 + 9 = 83). Os dois cabem em 2 blocos, e a prova tem o mesmo tamanho. O XMSS-T, de Hülsing, Rijneveld e Song, paga mais caro pela mesma garantia, porque deriva uma chave e uma máscara por chamada: nos slides dos autores, assinar fica cerca de 3 vezes mais lento.
-
-Não compensa trocar a construção principal. A folha com o número da árvore já tira o ganho entre árvores. E, com o nó do patch, a subida pela árvore é a mesma da árvore principal, no construtor e no verificador. A variante fica como comparação. Se a medição da frente D confirmar tempo igual, vale citá-la no artigo como alternativa com prova mais direta.
+A variante `0x04 ‖ árvore ‖ nível ‖ índice ‖ esquerdo ‖ direito` (74 bytes + 9
+bytes de padding = 83 bytes) ocupa os mesmos 2 blocos SHA-256 do nó `0x02`
+(65 + 9 = 74 bytes). Como confirmado no [`benchmark.md`](benchmark.md), sua
+razão mediana de tempo frente à variante padrão é $1{,}01\times$. Ela coloca os
+nós internos diretamente no regime MM-SPR (função distinta por alvo), tornando
+a prova de segurança nos nós mais direta sem alterar o tamanho da prova — mas
+não altera o limite de Kelsey–Schneier na folha.
 
 ## Fontes
 
-- A. Hülsing, J. Rijneveld e F. Song, "Mitigating Multi-Target Attacks in Hash-based Signatures", PKC 2016, LNCS 9614, p. 387–416. [ePrint 2015/1256](https://eprint.iacr.org/2015/1256). A tabela 1 foi conferida nos [slides dos autores na PKC 2016](https://huelsing.net/wordpress/wp-content/uploads/2016/03/20160307_multi-target_pkc.pdf), slides "Results" e "Formalizing the issue". O servidor do ePrint recusou a leitura automática do PDF.
+- A. Hülsing, J. Rijneveld e F. Song, "Mitigating Multi-Target Attacks in Hash-based Signatures", PKC 2016, LNCS 9614, p. 387–416. [ePrint 2015/1256](https://eprint.iacr.org/2015/1256).
+- J. Kelsey e B. Schneier, "Second Preimages on $n$-Bit Hash Functions for Much Less than $2^n$ Work", EUROCRYPT 2005, LNCS 3494, p. 474–490. [ePrint 2004/304](https://eprint.iacr.org/2004/304).
 - NIST, [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), 2024: seção 3.1 (SUF-CMA) e seção 4 (categorias 2, 3 e 5).
 - Experimento multi-alvo: [`hipoteses.md`](hipoteses.md) (H1) e [`experimento-multialvo.md`](experimento-multialvo.md).
