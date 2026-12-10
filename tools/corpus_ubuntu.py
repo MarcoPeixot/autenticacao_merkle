@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 from contextlib import ExitStack
 from pathlib import Path, PurePosixPath
 
@@ -36,14 +37,30 @@ PACOTES = (
 )
 
 
-def baixar(url, sha, caminho):
-    subprocess.run(["curl", "-fsSL", "--retry", "2", "--max-time", "120", "-o", str(caminho), url], check=True)
-    resumo = hashlib.sha256()
-    with caminho.open("rb") as entrada:
-        for bloco in iter(lambda: entrada.read(1024 * 1024), b""):
-            resumo.update(bloco)
-    if resumo.hexdigest() != sha:
-        raise ValueError(f"SHA-256 diferente para {url}")
+def baixar(url, sha, caminho, fallback_url=None):
+    urls = [url] + ([fallback_url] if fallback_url else [])
+    ultimo_erro = None
+    for tentativa in range(6):
+        for destino_url in urls:
+            try:
+                subprocess.run(
+                    ["curl", "-fsSL", "--retry", "3", "--retry-delay", "3",
+                     "--connect-timeout", "20", "--max-time", "240", "-o", str(caminho), destino_url],
+                    check=True,
+                )
+                resumo = hashlib.sha256()
+                with caminho.open("rb") as entrada:
+                    for bloco in iter(lambda: entrada.read(1024 * 1024), b""):
+                        resumo.update(bloco)
+                if resumo.hexdigest() != sha:
+                    raise ValueError(f"SHA-256 diferente para {destino_url}")
+                return
+            except (subprocess.CalledProcessError, ValueError) as erro:
+                ultimo_erro = erro
+        espera = 5 * (tentativa + 1)
+        print(f"aviso: falha ao baixar {url} (tentativa {tentativa + 1}/6); aguardando {espera}s...", flush=True)
+        time.sleep(espera)
+    raise ultimo_erro
 
 
 def extrair_vermagic(ko_bytes: bytes) -> str:
@@ -124,11 +141,14 @@ def preparar(destino):
             tabela = csv.writer(saida, lineterminator="\n")
             tabela.writerow(("papel", "pacote", "versao", "arquitetura", "url", "sha256_deb",
                              "binarios", "bytes_descompactados"))
-            for papel, caminho, pacote, sha in PACOTES:
+            for indice, (papel, caminho, pacote, sha) in enumerate(PACOTES):
+                if indice > 0:
+                    time.sleep(2)
                 nome = f"{pacote}_{VERSAO}_amd64.deb"
                 url = f"{SNAPSHOT}/pool/{caminho}/{nome}"
+                fallback = f"https://archive.ubuntu.com/ubuntu/pool/{caminho}/{nome}"
                 arquivo = trabalho / nome
-                baixar(url, sha, arquivo)
+                baixar(url, sha, arquivo, fallback_url=fallback)
                 contagem, total_bytes, vm = extrair(arquivo, corpus, papel)
                 if vm:
                     vermagic_final = vm

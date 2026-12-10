@@ -40,9 +40,17 @@ jobs:
           python3 -m tools.benchmark --variantes padrao \
             --carga 2+5 --carga 1+2+5+10 --carga 14+5+2 > bench/dados/cargas-mistas.csv
 
+      - name: Cache do corpus real Ubuntu 26.04
+        uses: actions/cache@v4
+        with:
+          path: bench/build/corpus-ubuntu
+          key: corpus-ubuntu-${{ hashFiles('tools/corpus_ubuntu.py') }}
+
       - name: Baixar corpus real Ubuntu 26.04 e rodar pacotes reais (spec v2, Debian 13 x86_64)
         run: |
-          python3 -m tools.corpus_ubuntu bench/build/corpus-ubuntu
+          if [ ! -d bench/build/corpus-ubuntu ]; then
+            python3 -m tools.corpus_ubuntu bench/build/corpus-ubuntu
+          fi
           python3 -m tools.benchmark --dados-reais bench/build/corpus-ubuntu \
             --ml-dsa 44 --pacote-real ipu6 > /tmp/ipu6.csv
           python3 -m tools.benchmark --dados-reais bench/build/corpus-ubuntu \
