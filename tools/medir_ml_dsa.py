@@ -131,7 +131,18 @@ def maquina() -> str:
         cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout
         processador = f"{cpu.strip()}, macOS"
     else:
-        processador = f"{platform.machine()}, {platform.system()}"
+        modelo = ""
+        cpuinfo = Path("/proc/cpuinfo")
+        if cpuinfo.is_file():
+            for linha in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if linha.lower().startswith("model name"):
+                    modelo = linha.split(":", 1)[1].strip()
+                    break
+        processador = (
+            f"{modelo}, {platform.machine()}, {platform.system()}"
+            if modelo
+            else f"{platform.machine()}, {platform.system()}"
+        )
     info = docker("info", "--format", "{{.OperatingSystem}}, {{.NCPU}} CPUs").stdout.strip()
     return f"{processador}; {info}"
 

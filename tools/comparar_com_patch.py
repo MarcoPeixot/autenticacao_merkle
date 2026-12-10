@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import platform
 import struct
 import subprocess
 import sys
@@ -149,8 +151,12 @@ def docker(*argumentos: str, entrada: str = "") -> subprocess.CompletedProcess:
 
 
 def rodar_no_container(trabalho: Path, etapa: str) -> None:
+    # No Linux nativo, rodar o container como root deixa arquivos em /trabalho
+    # pertencentes a root e impede o host não-root de limpar o diretório temporário.
+    usuario = ["-u", f"{os.getuid()}:{os.getgid()}"] if platform.system() == "Linux" and hasattr(os, "getuid") else []
     execucao = docker(
         "run", "--rm",
+        *usuario,
         "-v", f"{PATCH}:/fonte/patch:ro",
         "-v", f"{APOIO}:/fonte/apoio:ro",
         "-v", f"{trabalho}:/trabalho",

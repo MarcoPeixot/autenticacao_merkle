@@ -489,6 +489,17 @@ def documento(grade: Dados, cargas: Dados, reais: Dados, amb_grade: str, amb_rea
     g16_1 = chave_grade(grade, "padrao", 44, 16, 1)
     g16_2 = chave_grade(grade, "padrao", 44, 16, 2)
     g16_10 = chave_grade(grade, "padrao", 44, 16, 10)
+    chave_nz = next((k for k in reais if k[4] == "reais:nvidia+zfs"), None)
+    if chave_nz is not None:
+        g_nz = reais[chave_nz]
+        mb_nz = numero(g_nz["pacote"].bytes_modulos / 1e6, 2)
+        ms_nz = numero(mediana(g_nz["pacote"]) / 1000, 1)
+        trecho_nz = (
+            f"(NVIDIA + ZFS, {mb_nz} MB), o tempo nas duas rotas é dominado pelo SHA-256 dos "
+            f"próprios módulos `.ko` (~{ms_nz} ms)"
+        )
+    else:
+        trecho_nz = ", o tempo nas duas rotas é dominado pelo SHA-256 dos próprios módulos `.ko`"
     spec_reais = next(iter(reais.values()))["pacote"].spec
     nota_reais = (
         "" if spec_reais == "v2"
@@ -558,8 +569,7 @@ def documento(grade: Dados, cargas: Dados, reais: Dados, amb_grade: str, amb_rea
         "",
         *tabela_reais(reais),
         "",
-        "Em pacotes com binários grandes (NVIDIA + ZFS, 36,45 MB), o tempo nas duas rotas é dominado pelo SHA-256 dos "
-        "próprios módulos `.ko` (~22 ms). Isso evidencia que a principal contribuição da arquitetura em pacotes reais "
+        f"Em pacotes com binários grandes {trecho_nz}. Isso evidencia que a principal contribuição da arquitetura em pacotes reais "
         "não está em economizar frações de milissegundo na verificação, mas na camada de autorização por componente/nome "
         "ELF, admissão pré-carga, anti-rollback, defesa contra congelamento, revogação monotônica e na redução de "
         "assinaturas no HSM da distribuição (1 por versão de pacote).",

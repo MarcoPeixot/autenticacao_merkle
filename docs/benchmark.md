@@ -139,7 +139,7 @@ Corpus fixo do kernel `7.0.0-43-generic` (`amd64`), com 6.901 módulos na árvor
 | NVIDIA e ZFS | 5+2 | 36,45 | 5.608 | 17.899 | 21,82 (21,80–21,83) | 22,54 (22,41–23,21) | 1,03 |
 | IPU6, NVIDIA e ZFS | 14+5+2 | 37,26 | 9.974 | 53.697 | 22,48 (22,46–22,50) | 24,53 (24,51–24,55) | 1,09 |
 
-Em pacotes com binários grandes (NVIDIA + ZFS, 36,45 MB), o tempo nas duas rotas é dominado pelo SHA-256 dos próprios módulos `.ko` (~22 ms). Isso evidencia que a principal contribuição da arquitetura em pacotes reais não está em economizar frações de milissegundo na verificação, mas na camada de autorização por componente/nome ELF, admissão pré-carga, anti-rollback, defesa contra congelamento, revogação monotônica e na redução de assinaturas no HSM da distribuição (1 por versão de pacote).
+Em pacotes com binários grandes (NVIDIA + ZFS, 36,45 MB), o tempo nas duas rotas é dominado pelo SHA-256 dos próprios módulos `.ko` (~21,8 ms). Isso evidencia que a principal contribuição da arquitetura em pacotes reais não está em economizar frações de milissegundo na verificação, mas na camada de autorização por componente/nome ELF, admissão pré-carga, anti-rollback, defesa contra congelamento, revogação monotônica e na redução de assinaturas no HSM da distribuição (1 por versão de pacote).
 
 ![Bytes de autenticação nos pacotes reais](figuras/pacotes-reais-bytes.svg)
 
