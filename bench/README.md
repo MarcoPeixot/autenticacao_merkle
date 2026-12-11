@@ -55,7 +55,8 @@ python3 -m tools.tabelas_benchmark --gravar
 Para medir em **Linux `x86_64`** sem máquina local `x86_64`, o repositório
 inclui o workflow [`.github/workflows/benchmark-x86_64.yml`](../.github/workflows/benchmark-x86_64.yml),
 que roda numa VM `ubuntu-latest` do GitHub Actions, com container Debian 13.
-As medições de `dados/` saíram da [execução 48662554284](https://github.com/MarcoPeixot/autenticacao_merkle/actions/runs/48662554284)
-(commit `c677d04`, 10/12/2026): imagem `ubuntu-26.04`, 4 vCPUs, Intel Xeon
-Platinum 8573C. A VM muda a cada execução, e a seguinte, no mesmo workflow,
-caiu num AMD EPYC 9V74; compare só números da mesma execução.
+As medições de `dados/` saíram da [execução 48799965969](https://github.com/MarcoPeixot/autenticacao_merkle/actions/runs/48799965969)
+(commit `456e3a5`, 11/12/2026, já com as correções do verificador): imagem
+`ubuntu-26.04`, 4 vCPUs, AMD EPYC 9V45. A VM muda a cada execução (a de
+10/12 caiu num Intel Xeon Platinum 8573C, com tempos de 1,3 a 2,3 vezes maiores);
+compare só números da mesma execução.

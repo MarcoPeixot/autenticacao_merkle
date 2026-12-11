@@ -84,7 +84,7 @@ outros refaçam o build e confiram o resultado ([palestra da LPC 2026](https://l
 uma distribuição corporativa relatou que assinar milhares de módulos num HSM
 deixava o build lento ([LWN](https://lwn.net/Articles/1100026/)). Nos nossos experimentos com
 pacotes reais de dezenas de megabytes (NVIDIA + ZFS, 36,45 MB), o tempo no lado
-do *verificador* é dominado pelo SHA-256 dos binários (~26,6 ms em `x86_64` nas duas rotas).
+do *verificador* é dominado pelo SHA-256 dos binários (~17,7 ms em `x86_64` nas duas rotas).
 Já do **lado de quem assina**, a árvore complementar transforma $n$ chamadas ao
 HSM (uma assinatura ML-DSA por `.ko`, como 14 no IPU6 ou 5 na NVIDIA, além da
 alteração de cada binário `.ko`) em **uma única assinatura ML-DSA no HSM sobre

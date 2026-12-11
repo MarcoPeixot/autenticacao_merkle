@@ -81,19 +81,19 @@ As regras são numeradas na exata ordem de aplicação ([`spec/README.md`](spec/
 
 ### Benchmark pareado (manifesto por pacote × assinatura por módulo)
 
-Medido numa **VM `ubuntu-latest` do GitHub Actions** ([execução 48662554284](https://github.com/MarcoPeixot/autenticacao_merkle/actions/runs/48662554284): 4 vCPUs, Intel Xeon Platinum 8573C, `x86_64`), em container Debian GNU/Linux 13 *trixie*, com GCC 14.2.0 e OpenSSL 3.5.10 (mesmo ambiente usado em [`docs/ml-dsa.md`](docs/ml-dsa.md), [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) e [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md)). Com árvore principal fixa (4.230 módulos) e regras idênticas R2–R8 nas duas rotas (spec v2, 30 rodadas por rota; tempos como mediana (Q1–Q3); tabelas completas em [`docs/benchmark.md`](docs/benchmark.md)):
+Medido numa **VM `ubuntu-latest` do GitHub Actions** ([execução 48799965969](https://github.com/MarcoPeixot/autenticacao_merkle/actions/runs/48799965969), com o código desta versão: 4 vCPUs, AMD EPYC 9V45, `x86_64`), em container Debian GNU/Linux 13 *trixie*, com GCC 14.2.0 e OpenSSL 3.5.10 (mesmo ambiente usado em [`docs/ml-dsa.md`](docs/ml-dsa.md), [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) e [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md)). Com árvore principal fixa (4.230 módulos) e regras idênticas R2–R8 nas duas rotas (spec v2, 30 rodadas por rota; tempos como mediana (Q1–Q3); tabelas completas em [`docs/benchmark.md`](docs/benchmark.md)):
 
 | Módulos/pacote | ML-DSA-44 bytes (pacote / módulo, razão) | ML-DSA-44 tempo em 16 pacotes (ms, pacote / módulo, razão) | ML-DSA-87 bytes (pacote / módulo, razão) | ML-DSA-87 tempo em 16 pacotes (ms, pacote / módulo, razão) |
 | ---: | ---: | ---: | ---: | ---: |
-| 1 | 2.562 / 2.565 B (`1,00`) | 1,99 (1,98–1,99) / 1,94 (1,93–1,94) (`0,98`) | 4.769 / 4.772 B (`1,00`) | 4,59 (4,57–4,62) / 4,48 (4,47–4,49) (`0,98`) |
-| 2 *(equilíbrio)* | 2.598 / 5.130 B (`1,97`) | 2,08 (2,07–2,11) / 3,87 (3,86–3,88) (`1,86`) | 4.805 / 9.544 B (`1,99`) | 4,71 (4,70–4,74) / 8,99 (8,96–9,04) (`1,91`) |
-| 5 | 3.026 / 12.825 B (`4,24`) | 2,46 (2,45–2,47) / 9,77 (9,76–9,79) (`3,97`) | 5.233 / 23.860 B (`4,56`) | 5,21 (5,19–5,24) / 22,52 (22,48–22,60) (`4,32`) |
-| 10 | 3.846 / 25.650 B (`6,67`) | 3,29 (3,28–3,33) / 19,72 (19,67–19,81) (`6,00`) | 6.053 / 47.720 B (`7,88`) | 6,21 (6,20–6,24) / 45,31 (45,21–45,40) (`7,30`) |
+| 1 | 2.562 / 2.565 B (`1,00`) | 1,42 (1,41–1,42) / 1,38 (1,38–1,39) (`0,98`) | 4.769 / 4.772 B (`1,00`) | 3,27 (3,26–3,28) / 3,20 (3,20–3,22) (`0,98`) |
+| 2 *(equilíbrio)* | 2.598 / 5.130 B (`1,97`) | 1,51 (1,50–1,51) / 2,77 (2,77–2,79) (`1,84`) | 4.805 / 9.544 B (`1,99`) | 3,47 (3,44–3,48) / 6,41 (6,40–6,43) (`1,85`) |
+| 5 | 3.026 / 12.825 B (`4,24`) | 1,71 (1,70–1,71) / 7,19 (7,12–7,25) (`4,22`) | 5.233 / 23.860 B (`4,56`) | 3,72 (3,66–3,79) / 16,03 (16,00–16,06) (`4,31`) |
+| 10 | 3.846 / 25.650 B (`6,67`) | 2,18 (2,17–2,19) / 13,99 (13,98–14,01) (`6,42`) | 6.053 / 47.720 B (`7,88`) | 4,28 (4,26–4,36) / 32,53 (32,33–32,81) (`7,60`) |
 
 Nos pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, spec v2 em Debian 13 `x86_64`, ML-DSA-44, 6.901 módulos na árvore principal):
-- **IPU6** (14 módulos, 0,81 MB): 4.374 B vs. 35.910 B (`8,21×`); 3,98 (3,97–3,99) ms vs. 5,50 (5,48–5,52) ms (`1,38×`);
-- **NVIDIA + ZFS** (5 + 2 módulos, 36,45 MB): 5.624 B vs. 17.955 B (`3,19×`); 26,60 (26,55–26,71) ms vs. 27,21 (27,13–27,28) ms (`1,02×`) — o tempo é dominado pelo SHA-256 dos binários, reforçando que o ganho central em pacotes reais está na camada de autorização/estado/revogação e na redução para 1 assinatura no HSM por versão de pacote;
-- **IPU6 + NVIDIA + ZFS** (14 + 5 + 2 módulos, 37,26 MB): 9.998 B vs. 53.865 B (`5,39×`); 30,55 (30,45–30,60) ms vs. 32,66 (32,59–32,80) ms (`1,07×`).
+- **IPU6** (14 módulos, 0,81 MB): 4.374 B vs. 35.910 B (`8,21×`); 1,76 (1,71–1,80) ms vs. 2,84 (2,75–2,91) ms (`1,62×`);
+- **NVIDIA + ZFS** (5 + 2 módulos, 36,45 MB): 5.624 B vs. 17.955 B (`3,19×`); 17,69 (17,61–18,38) ms vs. 17,98 (17,87–18,27) ms (`1,02×`) — o tempo é dominado pelo SHA-256 dos binários, reforçando que o ganho central em pacotes reais está na camada de autorização/estado/revogação e na redução para 1 assinatura no HSM por versão de pacote;
+- **IPU6 + NVIDIA + ZFS** (14 + 5 + 2 módulos, 37,26 MB): 9.998 B vs. 53.865 B (`5,39×`); 19,01 (18,93–19,15) ms vs. 20,47 (20,40–20,73) ms (`1,08×`).
 
 ## Estrutura do repositório
 

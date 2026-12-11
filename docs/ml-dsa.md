@@ -10,7 +10,7 @@ Mensagem de 128 bytes. A verificação usa só a chave pública, importada dos b
 - compilador: gcc (Debian 14.2.0-19) 14.2.0
 - openssl: OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
 - imagem: Debian GNU/Linux 13 (trixie)
-- máquina: INTEL(R) XEON(R) PLATINUM 8573C, x86_64, Linux; Ubuntu 26.04.1 LTS, 4 CPUs
+- máquina: AMD EPYC 9V45 96-Core Processor, x86_64, Linux; Ubuntu 26.04.1 LTS, 4 CPUs
 - avisos ao compilar `medir.c` com `-Wall -Wextra`: nenhum
 
 ## Tamanhos (bytes)
@@ -37,6 +37,6 @@ Mediana das 30 rodadas e, entre parênteses, o primeiro e o terceiro quartil.
 
 | Conjunto | Gerar a chave | Assinar | Verificar |
 | --- | ---: | ---: | ---: |
-| ML-DSA-44 | 103,8 (102,7–105,5) | 556,6 (537,1–579,6) | 112,3 (111,9–112,8) |
-| ML-DSA-65 | 185,2 (183,6–186,3) | 895,5 (865,7–964,7) | 172,6 (171,8–173,3) |
-| ML-DSA-87 | 256,4 (254,4–258,3) | 1.079,2 (1.027,0–1.104,8) | 270,6 (269,4–271,6) |
+| ML-DSA-44 | 71,5 (71,1–71,8) | 413,3 (392,0–433,4) | 80,4 (80,3–81,8) |
+| ML-DSA-65 | 128,9 (128,7–130,4) | 661,3 (645,1–699,7) | 123,1 (123,0–123,5) |
+| ML-DSA-87 | 177,1 (176,6–178,1) | 771,0 (732,2–801,8) | 191,7 (191,4–192,3) |
