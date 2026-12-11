@@ -97,6 +97,11 @@ Nos pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, spec v2 em Debian 13 `x86
 - **NVIDIA + ZFS** (5 + 2 módulos, 36,45 MB): 5.624 B vs. 17.955 B (`3,19×`); 17,69 (17,61–18,38) ms vs. 17,98 (17,87–18,27) ms (`1,02×`) — o tempo é dominado pelo SHA-256 dos binários, reforçando que o ganho central em pacotes reais está na camada de autorização/estado/revogação e na redução para 1 assinatura no HSM por versão de pacote;
 - **IPU6 + NVIDIA + ZFS** (14 + 5 + 2 módulos, 37,26 MB): 9.998 B vs. 53.865 B (`5,39×`); 19,01 (18,93–19,15) ms vs. 20,47 (20,40–20,73) ms (`1,08×`).
 
+Intervalos de confiança, variabilidade e modelo de custo estão em [`docs/estatisticas-benchmark.md`](docs/estatisticas-benchmark.md) (`python3 -m tools.estatisticas_benchmark --gravar`):
+- **IC de 95% da razão do tempo** (bootstrap com 10.000 reamostragens de cada rota, semente fixa): `6,42 [6,40; 6,44]` com 10 módulos por pacote em ML-DSA-44, `1,62 [1,56; 1,65]` no IPU6 e `1,02 [0,99; 1,02]` em NVIDIA + ZFS;
+- **Modelo t = αP + βM** nas medianas da grade (R² ≥ 0,999): em ML-DSA-44, a rota por pacote custa 83,1 µs por pacote e 5,05 µs por módulo, e a por módulo, 87,5 µs por módulo. O modelo prevê a diferença medida entre as rotas no IPU6 (1,07 contra 1,08 ms) e nos três pacotes (1,48 contra 1,46 ms), mas não em NVIDIA + ZFS (0,41 contra 0,29 ms);
+- **Rodada anterior** (10/12, Intel Xeon Platinum 8573C, dados em `bench/dados/rodada-anterior/`): tempos de 1,30 a 1,58 vez maiores na grade e de 1,50 a 2,26 nos pacotes reais; as razões com 16 pacotes mudaram no máximo 7,0%.
+
 ## Estrutura do repositório
 
 | Caminho | Conteúdo |
