@@ -25,25 +25,27 @@ caminho recalculado não chega à raiz. A checagem de tamanho vem primeiro.
 
 ## `varias-raizes.json`
 
-Quatro cenários do verificador de várias raízes, com 110 passos. Cada passo é
-uma chamada ao verificador sobre o estado deixado pelo passo anterior, nos
-formatos da [especificação](../spec/README.md). O cenário completo roda com
-ML-DSA-44, nas duas compilações (manifesto de formato 1 e 2), e passa por
-todos os motivos que não dependem do sistema de arquivos. Os cenários curtos
-cobrem o ML-DSA-65 e o ML-DSA-87.
+Quatro cenários do verificador de várias raízes (spec v2), com 176 passos e 19
+motivos distintos. Cada passo é uma chamada ao verificador sobre o estado
+deixado pelo passo anterior, nos formatos da [especificação](../spec/README.md).
+O cenário completo roda com ML-DSA-44, nas duas compilações (manifesto de
+formato 1 e 2), e cobre todos os motivos exceto `ERRO_CRIPTOGRAFICO` e
+`ERRO_PERSISTENCIA`, e os 5 comandos (`iniciar`, `revogar`, `registrar`, `complementar` e
+`modulo-assinado`). Os cenários curtos cobrem ML-DSA-65 e ML-DSA-87.
 
 | Campo | O que é |
 | --- | --- |
 | `assinaturas_validas` | SHA-256 de `conjunto ‖ chave pública ‖ mensagem ‖ assinatura` de cada assinatura válida. O modelo em Python confere a assinatura por esta lista; o C confere com o ML-DSA de verdade |
-| `blobs` | Os bytes de cada arquivo (política, tabela, manifesto, declaração, módulo e prova), em hexadecimal, pelos 16 primeiros dígitos do SHA-256 |
+| `blobs` | Os bytes de cada arquivo (política `AMPO` v2, tabela `AMRV`, manifesto `AMMF`, declaração `AMMS`, módulo ELF e prova), em hexadecimal, pelos 16 primeiros dígitos do SHA-256 |
 | `cenarios[].conjunto` | 44, 65 ou 87 |
 | `cenarios[].formato` | 1 (compilação padrão) ou 2 (com endereços nos nós) |
-| `passos[].comando` | `iniciar`, `revogar`, `complementar` ou `modulo-assinado`, como na linha de comando do verificador |
+| `passos[].comando` | `iniciar`, `revogar`, `registrar`, `complementar` ou `modulo-assinado`, como na linha de comando do verificador |
 | `passos[].politica`, `tabela`, `manifesto`, `declaracao`, `modulo`, `prova` | Identificadores em `blobs` |
-| `passos[].kernel`, `componente`, `geracao` | Argumentos diretos da linha de comando |
+| `passos[].kernel`, `componente`, `geracao`, `agora`, `contexto` | Argumentos diretos da linha de comando (`id_kernel` `AMKI`, timestamp UTC e máscara de contexto) |
+| `passos[].arquivo` | Nome com que o módulo é gravado em disco (`complementar` e `modulo-assinado`). O verificador exige que, reduzido como no kmod, ele seja o nome do ELF |
 | `passos[].esperado` | A linha que o verificador imprime: `MOTIVO raiz autoridade` |
-| `passos[].estado` | SHA-256 do arquivo de estado depois do passo (`null` se ainda não existe) |
-| `passos[].ml_dsa` | Quantas assinaturas ML-DSA o passo confere. É 0 quando o comprovante do estado já cobre o manifesto |
+| `passos[].estado` | SHA-256 do arquivo de estado (`AMES` v3) depois do passo (`null` se ainda não existe) |
+| `passos[].ml_dsa` | Quantas assinaturas ML-DSA o passo confere. É 0 quando o comprovante gravado por `registrar` ou pela primeira aceitação já cobre o manifesto |
 
 As chaves saem de sementes fixas e a assinatura é determinística. O OpenSSL
 3.5.9 do Debian 13 e o 4.1.0 do Homebrew geram o mesmo arquivo, byte a byte.

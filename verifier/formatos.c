@@ -3,7 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { AUTORIZACAO_BYTES = 16, REVOGACAO_CABECALHO = 17, ESTADO_CABECALHO = 9 };
+#include "elf.h"
+
+enum { REVOGACAO_CABECALHO = 25, ESTADO_CABECALHO = 17 };
 
 static const struct conjunto_ml_dsa conjuntos[] = {
     { 44, "ML-DSA-44", 1312, 2420 },
@@ -27,6 +29,68 @@ static bool cabecalho(struct bytes bruto, const char marcador[4], unsigned char 
     return bruto.tamanho >= 5 && memcmp(bruto.dados, marcador, 4) == 0 && bruto.dados[4] == versao;
 }
 
+static int comparar_bytes(const unsigned char *a, size_t na, const unsigned char *b, size_t nb)
+{
+    size_t minimo = na < nb ? na : nb;
+    int cmp = minimo ? memcmp(a, b, minimo) : 0;
+    if (cmp != 0)
+        return cmp;
+    if (na < nb)
+        return -1;
+    return na > nb ? 1 : 0;
+}
+
+static bool ler_lista_nomes(struct bytes *resto, uint32_t quantidade, bool permitir_vazia,
+                            struct lista_nomes *saida)
+{
+    if (!permitir_vazia && quantidade == 0)
+        return false;
+    const unsigned char *inicio = resto->dados;
+    const unsigned char *anterior = NULL;
+    size_t tam_anterior = 0;
+
+    for (uint32_t i = 0; i < quantidade; i++) {
+        const unsigned char *tam_ptr = consumir(resto, 1);
+        if (tam_ptr == NULL)
+            return false;
+        size_t tam = *tam_ptr;
+        const unsigned char *nome = consumir(resto, tam);
+        if (nome == NULL || !nome_canonico_valido(nome, tam))
+            return false;
+        if (anterior != NULL && comparar_bytes(anterior, tam_anterior, nome, tam) >= 0)
+            return false;
+        anterior = nome;
+        tam_anterior = tam;
+    }
+
+    saida->dados = (struct bytes){ inicio, (size_t)(resto->dados - inicio) };
+    saida->quantidade = quantidade;
+    return true;
+}
+
+bool lista_nomes_contem(const struct lista_nomes *lista, const char *nome, size_t tamanho)
+{
+    const unsigned char *p = lista->dados.dados;
+    size_t restante = lista->dados.tamanho;
+    for (uint32_t i = 0; i < lista->quantidade; i++) {
+        if (restante == 0)
+            return false;
+        size_t tam = p[0];
+        p++;
+        restante--;
+        if (tam > restante)
+            return false;
+        int cmp = comparar_bytes(p, tam, (const unsigned char *)nome, tamanho);
+        if (cmp == 0)
+            return true;
+        if (cmp > 0)
+            return false;
+        p += tam;
+        restante -= tam;
+    }
+    return false;
+}
+
 bool ler_manifesto(struct bytes bruto, struct manifesto *saida)
 {
 #ifdef MERKLE_ENDERECOS
@@ -41,12 +105,14 @@ bool ler_manifesto(struct bytes bruto, struct manifesto *saida)
     saida->arvore = ler_u32(dados + 5);
     saida->autoridade = ler_u32(dados + 9);
     saida->versao = ler_u64(dados + 13);
-    saida->kernel = dados + 21;
-    saida->numero_folhas = ler_u32(dados + 53);
-    saida->raiz.niveis = dados[57];
-    memcpy(saida->raiz.hash, dados + 58, HASH_BYTES);
-    saida->permissoes = ler_u64(dados + 90);
-    return saida->arvore != 0 && saida->autoridade != 0 && saida->versao != 0;
+    saida->expira_em = ler_u64(dados + 21);
+    saida->kernel = dados + 29;
+    saida->numero_folhas = ler_u32(dados + 61);
+    saida->raiz.niveis = dados[65];
+    memcpy(saida->raiz.hash, dados + 66, HASH_BYTES);
+    saida->permissoes = ler_u64(dados + 98);
+    return saida->arvore != 0 && saida->autoridade != 0 && saida->versao != 0 &&
+           saida->expira_em != 0 && (saida->permissoes & ~(uint64_t)ADM_MASCARA_CONHECIDA) == 0;
 }
 
 bool ler_declaracao_modulo(struct bytes bruto, struct declaracao_modulo *saida)
@@ -58,37 +124,48 @@ bool ler_declaracao_modulo(struct bytes bruto, struct declaracao_modulo *saida)
     saida->pacote = ler_u32(dados + 5);
     saida->autoridade = ler_u32(dados + 9);
     saida->versao = ler_u64(dados + 13);
-    saida->kernel = dados + 21;
-    saida->permissoes = ler_u64(dados + 53);
+    saida->expira_em = ler_u64(dados + 21);
+    saida->kernel = dados + 29;
+    saida->permissoes = ler_u64(dados + 61);
     saida->componente = ler_u32(dados + DECLARACAO_PACOTE_BYTES);
     saida->geracao = ler_u64(dados + DECLARACAO_PACOTE_BYTES + 4);
     saida->hash_modulo = dados + DECLARACAO_PACOTE_BYTES + 12;
-    return saida->pacote != 0 && saida->autoridade != 0 && saida->versao != 0;
+    return saida->pacote != 0 && saida->autoridade != 0 && saida->versao != 0 &&
+           saida->expira_em != 0 && (saida->permissoes & ~(uint64_t)ADM_MASCARA_CONHECIDA) == 0;
 }
 
 static bool ler_autorizacoes(struct bytes *resto, uint32_t quantidade, uint32_t autoridade,
                              uint32_t arvore_pedida, uint32_t autoridade_pedida, uint32_t componente,
                              struct politica_mrauth *saida)
 {
-    if (quantidade > resto->tamanho / AUTORIZACAO_BYTES)
-        return false;
-
     uint32_t arvore_anterior = 0, componente_anterior = 0;
     for (uint32_t i = 0; i < quantidade; i++) {
-        const unsigned char *entrada = consumir(resto, AUTORIZACAO_BYTES);
-        uint32_t arvore = ler_u32(entrada);
-        uint32_t atual = ler_u32(entrada + 4);
+        const unsigned char *cab = consumir(resto, 20);
+        if (cab == NULL)
+            return false;
+        uint32_t arvore = ler_u32(cab);
+        uint32_t atual = ler_u32(cab + 4);
+        uint64_t permissoes = ler_u64(cab + 8);
+        uint32_t num_nomes = ler_u32(cab + 16);
         if (arvore == 0 || arvore < arvore_anterior ||
-            (arvore == arvore_anterior && atual <= componente_anterior))
+            (arvore == arvore_anterior && atual <= componente_anterior) ||
+            (permissoes & ~(uint64_t)ADM_MASCARA_CONHECIDA) != 0)
             return false;
         arvore_anterior = arvore;
         componente_anterior = atual;
 
+        struct lista_nomes nomes;
+        if (!ler_lista_nomes(resto, num_nomes, false, &nomes))
+            return false;
+
         if (arvore == arvore_pedida) {
             if (autoridade == autoridade_pedida) {
                 saida->autoriza_arvore = true;
-                if (atual == componente)
-                    saida->autorizacao = entrada;
+                if (atual == componente) {
+                    saida->autoriza_componente = true;
+                    saida->permissoes_autorizadas = permissoes;
+                    saida->nomes_autorizados = nomes;
+                }
             } else {
                 saida->arvore_ambigua = true;
             }
@@ -100,7 +177,7 @@ static bool ler_autorizacoes(struct bytes *resto, uint32_t quantidade, uint32_t 
 bool ler_politica(struct bytes bruto, uint32_t arvore, uint32_t autoridade_pedida, uint32_t componente,
                   struct politica_mrauth *saida)
 {
-    if (bruto.tamanho < 6 || !cabecalho(bruto, "AMPO", 1))
+    if (bruto.tamanho < 6 || !cabecalho(bruto, "AMPO", 2))
         return false;
 
     *saida = (struct politica_mrauth){0};
@@ -114,8 +191,18 @@ bool ler_politica(struct bytes bruto, uint32_t arvore, uint32_t autoridade_pedid
     const size_t chave_bytes = saida->conjunto->chave_bytes;
     consumir(&bruto, 6);
     saida->chave_revogacao = consumir(&bruto, chave_bytes);
+    const unsigned char *validade = consumir(&bruto, 8);
+    const unsigned char *num_principais = consumir(&bruto, 4);
+    if (saida->chave_revogacao == NULL || validade == NULL || num_principais == NULL)
+        return false;
+    saida->validade_maxima = ler_u64(validade);
+    if (saida->validade_maxima == 0)
+        return false;
+    if (!ler_lista_nomes(&bruto, ler_u32(num_principais), true, &saida->nomes_principais))
+        return false;
+
     const unsigned char *quantidade = consumir(&bruto, 4);
-    if (saida->chave_revogacao == NULL || quantidade == NULL)
+    if (quantidade == NULL)
         return false;
 
     uint32_t anterior = 0;
@@ -164,27 +251,29 @@ bool ler_revogacao(struct bytes bruto, size_t assinatura_bytes, struct tabela_re
 
     saida->bruta = bruto;
     saida->versao = ler_u64(bruto.dados + 5);
+    saida->expira_em = ler_u64(bruto.dados + 13);
     struct bytes entradas = {
         bruto.dados + REVOGACAO_CABECALHO, bruto.tamanho - REVOGACAO_CABECALHO - assinatura_bytes,
     };
-    return saida->versao != 0 && ler_registros(entradas, ler_u32(bruto.dados + 13), GERACAO_BYTES,
-                                              false, &saida->geracoes);
+    return saida->versao != 0 && saida->expira_em != 0 &&
+           ler_registros(entradas, ler_u32(bruto.dados + 21), GERACAO_BYTES, false, &saida->geracoes);
 }
 
 bool ler_estado(struct bytes bruto, size_t assinatura_bytes, struct estado_mrauth *saida)
 {
-    if (bruto.tamanho < ESTADO_CABECALHO ||
-        (!cabecalho(bruto, "AMES", 1) && !cabecalho(bruto, "AMES", 2)))
+    if (bruto.tamanho < ESTADO_CABECALHO || !cabecalho(bruto, "AMES", 3))
         return false;
 
-    size_t largura = bruto.dados[4] == 2 ? VERSAO_COM_COMPROVANTE_BYTES : VERSAO_BYTES;
-    size_t tamanho = ler_u32(bruto.dados + 5);
+    saida->ultimo_tempo = ler_u64(bruto.dados + 5);
+    if (saida->ultimo_tempo == 0)
+        return false;
+    size_t tamanho = ler_u32(bruto.dados + 13);
     consumir(&bruto, ESTADO_CABECALHO);
     const unsigned char *tabela = consumir(&bruto, tamanho);
     const unsigned char *quantidade = consumir(&bruto, 4);
-    return tabela && quantidade && ler_revogacao((struct bytes){ tabela, tamanho }, assinatura_bytes,
-                                                 &saida->revogacao) &&
-           ler_registros(bruto, ler_u32(quantidade), largura, true, &saida->versoes);
+    return tabela && quantidade &&
+           ler_revogacao((struct bytes){ tabela, tamanho }, assinatura_bytes, &saida->revogacao) &&
+           ler_registros(bruto, ler_u32(quantidade), VERSAO_BYTES, true, &saida->versoes);
 }
 
 static size_t buscar(const struct registros *lista, uint32_t id)
@@ -217,11 +306,12 @@ uint64_t valor_registro(const struct registros *lista, uint32_t id)
     return registro ? ler_u64(registro + 4) : 0;
 }
 
-bool montar_estado(struct bytes tabela, const struct registros *versoes,
+bool montar_estado(uint64_t ultimo_tempo, struct bytes tabela, const struct registros *versoes,
                    const struct versao_aceita *aceita, struct buffer *saida)
 {
+    if (ultimo_tempo == 0)
+        return false;
     const size_t fixo = ESTADO_CABECALHO + 4;
-    const size_t largura = aceita && aceita->comprovante ? VERSAO_COM_COMPROVANTE_BYTES : versoes->largura;
     size_t posicao = aceita ? buscar(versoes, aceita->arvore) : versoes->quantidade;
     bool substitui = aceita && contem(versoes, posicao, aceita->arvore);
     size_t acrescenta = aceita && !substitui;
@@ -230,23 +320,24 @@ bool montar_estado(struct bytes tabela, const struct registros *versoes,
         return false;
 
     size_t quantidade = versoes->quantidade + acrescenta;
-    if (quantidade > (SIZE_MAX - fixo - tabela.tamanho) / largura)
+    if (quantidade > (SIZE_MAX - fixo - tabela.tamanho) / VERSAO_BYTES)
         return false;
 
-    size_t tamanho = fixo + tabela.tamanho + quantidade * largura;
+    size_t tamanho = fixo + tabela.tamanho + quantidade * VERSAO_BYTES;
     unsigned char *dados = calloc(1, tamanho);
     if (dados == NULL)
         return false;
 
     memcpy(dados, "AMES", 4);
-    dados[4] = largura == VERSAO_COM_COMPROVANTE_BYTES ? 2 : 1;
-    gravar_u32(dados + 5, (uint32_t)tabela.tamanho);
+    dados[4] = 3;
+    gravar_u64(dados + 5, ultimo_tempo);
+    gravar_u32(dados + 13, (uint32_t)tabela.tamanho);
     memcpy(dados + ESTADO_CABECALHO, tabela.dados, tabela.tamanho);
     gravar_u32(dados + ESTADO_CABECALHO + tabela.tamanho, (uint32_t)quantidade);
 
     const unsigned char *origem = versoes->dados;
     unsigned char *destino = dados + fixo + tabela.tamanho;
-    for (size_t i = 0; i < quantidade; i++, destino += largura) {
+    for (size_t i = 0; i < quantidade; i++, destino += VERSAO_BYTES) {
         if (aceita && i == posicao) {
             gravar_u32(destino, aceita->arvore);
             gravar_u64(destino + 4, aceita->versao);
@@ -254,10 +345,10 @@ bool montar_estado(struct bytes tabela, const struct registros *versoes,
             if (aceita->comprovante)
                 memcpy(destino + VERSAO_COMPROVANTE, aceita->comprovante, HASH_BYTES);
             if (substitui)
-                origem += versoes->largura;
+                origem += VERSAO_BYTES;
         } else {
-            memcpy(destino, origem, versoes->largura);
-            origem += versoes->largura;
+            memcpy(destino, origem, VERSAO_BYTES);
+            origem += VERSAO_BYTES;
         }
     }
     *saida = (struct buffer){ dados, tamanho };

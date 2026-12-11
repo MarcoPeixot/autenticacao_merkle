@@ -24,10 +24,12 @@ from typing import Dict, List, Optional
 from tools.gerar_vetores_varias_raizes import SAIDA, executar_passo
 
 ARGUMENTOS = {
-    "iniciar": ("politica", "@estado", "tabela"),
-    "revogar": ("politica", "@estado", "tabela"),
-    "complementar": ("politica", "@estado", "kernel", "manifesto", "componente", "geracao", "modulo", "prova"),
-    "modulo-assinado": ("politica", "@estado", "kernel", "declaracao", "modulo"),
+    "iniciar": ("politica", "@estado", "tabela", "agora"),
+    "revogar": ("politica", "@estado", "tabela", "agora"),
+    "registrar": ("politica", "@estado", "kernel", "manifesto", "agora"),
+    "complementar": ("politica", "@estado", "kernel", "manifesto", "componente", "geracao",
+                     "modulo", "prova", "agora", "contexto"),
+    "modulo-assinado": ("politica", "@estado", "kernel", "declaracao", "modulo", "agora", "contexto"),
 }
 ARQUIVOS = {"politica", "tabela", "manifesto", "modulo", "prova", "declaracao"}
 
@@ -42,7 +44,8 @@ def argumentos(passo: Dict, blobs: Dict[str, str], pasta: Path) -> List[str]:
         if campo == "@estado":
             saida.append(str(pasta / "estado"))
         elif campo in ARQUIVOS:
-            caminho = pasta / campo
+            # O módulo vai com o nome de arquivo do vetor: o verificador confere esse nome.
+            caminho = pasta / (passo["arquivo"] if campo == "modulo" else campo)
             caminho.write_bytes(bytes.fromhex(blobs[passo[campo]]))
             saida.append(str(caminho))
         else:
@@ -64,7 +67,6 @@ def rodar(cenario: Dict, blobs: Dict[str, str], validas: set, executavel: str, c
             arquivo = resumo_do_arquivo(pasta / "estado")
             modelo = hashlib.sha256(estado).hexdigest() if estado is not None else None
             if linha != passo["esperado"] or linha_modelo != passo["esperado"]:
-                # Primeiro só os motivos, no formato que tools/mutar_verificador.py lê; depois as linhas inteiras.
                 def motivo(texto: str) -> str:
                     return texto.split()[0] if texto.split() else "nada"
                 problemas.append(f"{onde}: C={motivo(linha)}, Python={motivo(linha_modelo)}, "

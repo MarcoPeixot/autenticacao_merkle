@@ -1,9 +1,10 @@
 """Gera os vetores compartilhados de várias raízes (``vectors/varias-raizes.json``).
 
 Cada cenário é uma sequência de chamadas ao verificador (``iniciar``,
-``revogar``, ``complementar`` e ``modulo-assinado``) sobre um mesmo estado. Cada
-passo traz a linha que o verificador tem de imprimir, o SHA-256 do arquivo de
-estado depois do passo e quantas assinaturas ML-DSA ele confere.
+``revogar``, ``registrar``, ``complementar`` e ``modulo-assinado``) sobre um
+mesmo estado. Cada passo traz a linha que o verificador tem de imprimir, o
+SHA-256 do arquivo de estado depois do passo e quantas assinaturas ML-DSA ele
+confere.
 
 As chaves e as assinaturas são ML-DSA de verdade, do ``openssl`` 3.5 ou mais
 novo, com semente fixa e assinatura determinística: o arquivo sai igual a cada
@@ -29,19 +30,48 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 from ref import varias_raizes as vr
+from ref.elf_modulo import arquivo_do_modulo, montar_modulo_elf
 from ref.merkle import MerkleTree
 from tools.conjuntos import ArvoreComEnderecos, OpenSSL, achar_openssl, corpo_declaracao_modulo
 
 RAIZ_DO_REPOSITORIO = Path(__file__).resolve().parent.parent
 SAIDA = RAIZ_DO_REPOSITORIO / "vectors" / "varias-raizes.json"
 
-KERNEL = hashlib.sha256(b"kernel dos vetores de varias raizes").digest()
-OUTRO_KERNEL = hashlib.sha256(b"kernel de outro sistema").digest()
+VERMAGIC = b"7.0.0-43-generic SMP preempt mod_unload modversions "
+BUILD_ID = hashlib.sha1(b"vmlinux build-id dos vetores").digest()
+KERNEL = vr.calcular_id_kernel(VERMAGIC, BUILD_ID, 13, hashlib.sha256(b"raiz principal vetores").digest())
+OUTRO_KERNEL = vr.calcular_id_kernel(b"6.12.0-generic SMP ", BUILD_ID, 13, hashlib.sha256(b"raiz principal vetores").digest())
+
 COMPONENTE = 42
-MODULOS_7 = [b"rede: driver", b"rede: firmware", b"video: driver", b"video: modeset", b"som: driver"]
+AGORA = 1_765_000_000
+EXPIRA_MANIFESTO = AGORA + 30 * 86400
+EXPIRA_REVOGACAO = AGORA + 7 * 86400
+
+NOMES_PRINCIPAIS = ("ext4", "nvme", "xfs")
+NOMES_NVIDIA = ("nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_peermem", "nvidia_uvm")
+NOMES_ZFS = ("icp", "spl", "zcommon", "zfs", "zstd")
+NOMES_PACOTE_9 = ("ipu6_a", "ipu6_b")
+
+MODULOS_7 = [
+    montar_modulo_elf("nvidia", licenca="Dual MIT/GPL", payload=b"nvidia: core"),
+    montar_modulo_elf("nvidia-modeset", licenca="Dual MIT/GPL", payload=b"nvidia: modeset"),
+    montar_modulo_elf("nvidia-uvm", licenca="Dual MIT/GPL", payload=b"nvidia: uvm"),
+    montar_modulo_elf("nvidia-drm", licenca="Dual MIT/GPL", payload=b"nvidia: drm"),
+    montar_modulo_elf("nvidia-peermem", licenca="Dual MIT/GPL", payload=b"nvidia: peermem"),
+]
 COMPONENTES_7 = [COMPONENTE] * 4 + [43]  # o último módulo é de um componente sem autorização
-MODULOS_3 = [b"zfs: spl", b"zfs: zfs", b"zfs: icp", b"zfs: zcommon", b"zfs: zstd"]
-MODULOS_9 = [b"pacote nove: a", b"pacote nove: b"]
+MODULOS_3 = [
+    montar_modulo_elf("spl", licenca="GPL", payload=b"zfs: spl"),
+    montar_modulo_elf("zfs", licenca="GPL", payload=b"zfs: zfs"),
+    montar_modulo_elf("icp", licenca="GPL", payload=b"zfs: icp"),
+    montar_modulo_elf("zcommon", licenca="GPL", payload=b"zfs: zcommon"),
+    montar_modulo_elf("zstd", licenca="GPL", payload=b"zfs: zstd"),
+]
+MODULOS_9 = [
+    montar_modulo_elf("ipu6-a", licenca="GPL", payload=b"pacote nove: a"),
+    montar_modulo_elf("ipu6-b", licenca="GPL", payload=b"pacote nove: b"),
+]
+MODULO_EXT4 = montar_modulo_elf("ext4", licenca="GPL", payload=b"ext4 malicioso pela arvore nvidia")
 PUBLICACAO = hashlib.sha256(b"publicacao 1 do pacote 9").digest()
 
 
@@ -71,20 +101,26 @@ def executar_passo(passo: Dict, blobs: Dict[str, str], estado: Optional[bytes], 
     comando = passo["comando"]
     if comando == "iniciar":
         decisao = (vr.Decisao(vr.ESTADO_EXISTENTE) if estado is not None
-                   else vr.iniciar_estado(b("politica"), b("tabela"), valida=contador))
+                   else vr.iniciar_estado(b("politica"), b("tabela"), passo["agora"], valida=contador))
     elif comando == "revogar":
-        decisao = vr.atualizar_revogacao(b("politica"), estado, b("tabela"), valida=contador)
+        decisao = vr.atualizar_revogacao(b("politica"), estado, b("tabela"), passo["agora"], valida=contador)
+    elif comando == "registrar":
+        decisao = vr.registrar_manifesto(
+            b("politica"), estado, bytes.fromhex(passo["kernel"]), b("manifesto"), passo["agora"],
+            valida=contador, enderecos=formato == 2)
     elif comando == "complementar":
         decisao = vr.verificar_complementar(
             b("politica"), estado, bytes.fromhex(passo["kernel"]), b("manifesto"), passo["componente"],
-            passo["geracao"], b("modulo"), b("prova"), valida=contador, enderecos=formato == 2)
+            passo["geracao"], b("modulo"), b("prova"), passo["agora"], passo["contexto"],
+            valida=contador, enderecos=formato == 2, arquivo=passo["arquivo"].encode())
     elif comando == "modulo-assinado":
         decisao = vr.verificar_modulo_assinado(
-            b("politica"), estado, bytes.fromhex(passo["kernel"]), b("declaracao"), b("modulo"), valida=contador)
+            b("politica"), estado, bytes.fromhex(passo["kernel"]), b("declaracao"), b("modulo"),
+            passo["agora"], passo["contexto"], valida=contador, arquivo=passo["arquivo"].encode())
     else:
         raise ValueError(f"comando desconhecido: {comando}")
     novo = decisao.estado_novo if decisao.estado_novo is not None else estado
-    return decisao.linha(tem_raiz=comando == "complementar"), novo, contador.vezes
+    return decisao.linha(tem_raiz=comando in ("complementar", "registrar")), novo, contador.vezes
 
 
 class Assinante:
@@ -136,15 +172,22 @@ class Roteiro:
         self.t7 = {g: Arvore(formato, 7, MODULOS_7, COMPONENTES_7, g) for g in (2, 3)}
         self.t3 = Arvore(formato, 3, MODULOS_3, [COMPONENTE] * 5, 3)
 
-    def montar_politica(self, chave_da_autoridade_1: str = "autoridade 1", arvores_da_2=(3,)) -> bytes:
-        """Autoridade 1 com as árvores 7 e 9; autoridade 2 com ``arvores_da_2``. Todas no componente 42."""
+    def montar_politica(self, chave_da_autoridade_1: str = "autoridade 1", arvores_da_2=(3,),
+                        nomes_nvidia=NOMES_NVIDIA) -> bytes:
+        """AMPO v2: autoridade 1 com árvores 7 (NVIDIA) e 9 (IPU6); autoridade 2 com árvores_da_2 (ZFS)."""
         p = self.a.publica
-        corpo = b"AMPO" + bytes([1, self.conjunto]) + p("revogacao") + struct.pack(">I", 2)
+        perm = vr.ADM_CARGA_NORMAL | vr.ADM_CARGA_LOCKDOWN
+        corpo = bytearray(b"AMPO" + bytes([2, self.conjunto]) + p("revogacao") + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO))
+        corpo += vr.codificar_lista_nomes(NOMES_PRINCIPAIS)
+        corpo += struct.pack(">I", 2)
         corpo += struct.pack(">I", 1) + p(chave_da_autoridade_1) + struct.pack(">I", 2)
-        corpo += struct.pack(">IIQ", 7, COMPONENTE, 3) + struct.pack(">IIQ", 9, COMPONENTE, 3)
+        corpo += struct.pack(">IIQ", 7, COMPONENTE, perm) + vr.codificar_lista_nomes(nomes_nvidia)
+        corpo += struct.pack(">IIQ", 9, COMPONENTE, perm) + vr.codificar_lista_nomes(NOMES_PACOTE_9)
         corpo += struct.pack(">I", 2) + p("autoridade 2") + struct.pack(">I", len(arvores_da_2))
-        corpo += b"".join(struct.pack(">IIQ", a, COMPONENTE, 3) for a in arvores_da_2)
-        return corpo
+        for a in arvores_da_2:
+            nomes = NOMES_ZFS if a == 3 else NOMES_NVIDIA
+            corpo += struct.pack(">IIQ", a, COMPONENTE, perm) + vr.codificar_lista_nomes(nomes)
+        return bytes(corpo)
 
     def blob(self, dados: bytes) -> str:
         ident = sha(dados)[:16]
@@ -153,20 +196,26 @@ class Roteiro:
 
     # --- objetos assinados --------------------------------------------------------
 
-    def tabela(self, versao: int, geracoes: Dict[int, int], assinante: str = "revogacao") -> bytes:
-        corpo = struct.pack(">4sBQI", b"AMRV", 1, versao, len(geracoes))
+    def tabela(self, versao: int, geracoes: Dict[int, int], assinante: str = "revogacao",
+               expira_em: int = EXPIRA_REVOGACAO) -> bytes:
+        corpo = struct.pack(">4sBQQI", b"AMRV", 1, versao, expira_em, len(geracoes))
         corpo += b"".join(struct.pack(">IQ", c, g) for c, g in sorted(geracoes.items()))
         return self.a.assinar(assinante, corpo)
 
     def manifesto(self, arvore: Arvore, versao: int, *, autoridade: int = 1, assinante: str = "",
-                  permissoes: int = 1, kernel: bytes = KERNEL, formato: int = 0, niveis_a_mais: int = 0) -> bytes:
+                  permissoes: int = vr.ADM_CARGA_NORMAL, kernel: bytes = KERNEL, formato: int = 0,
+                  niveis_a_mais: int = 0, expira_em: int = EXPIRA_MANIFESTO) -> bytes:
         raiz = arvore.raiz
-        corpo = struct.pack(">4sBIIQ32sIB32sQ", b"AMMF", formato or self.formato, arvore.ident, autoridade,
-                            versao, kernel, len(arvore.modulos), raiz.levels + niveis_a_mais, raiz.hash, permissoes)
+        corpo = struct.pack(
+            ">4sBIIQQ32sIB32sQ", b"AMMF", formato or self.formato, arvore.ident, autoridade,
+            versao, expira_em, kernel, len(arvore.modulos), raiz.levels + niveis_a_mais, raiz.hash, permissoes,
+        )
         return self.a.assinar(assinante or f"autoridade {autoridade}", corpo)
 
-    def declaracao(self, modulo: bytes, versao: int = 1, geracao: int = 2, publicacao: bytes = PUBLICACAO) -> bytes:
-        corpo = corpo_declaracao_modulo(9, 1, versao, KERNEL, 1, publicacao, COMPONENTE, geracao, modulo)
+    def declaracao(self, modulo: bytes, versao: int = 1, geracao: int = 2, publicacao: bytes = PUBLICACAO,
+                   expira_em: int = EXPIRA_MANIFESTO, permissoes: int = vr.ADM_CARGA_NORMAL) -> bytes:
+        corpo = corpo_declaracao_modulo(9, 1, versao, expira_em, KERNEL, permissoes,
+                                        publicacao, COMPONENTE, geracao, modulo)
         return self.a.assinar("autoridade 1", corpo)
 
     # --- passos ---------------------------------------------------------------------
@@ -183,50 +232,64 @@ class Roteiro:
         passo.update(esperado=linha, estado=sha(novo) if novo is not None else None, ml_dsa=conferencias)
         self.passos.append(passo)
 
-    def gerir(self, nome: str, motivo: str, comando: str, tabela: bytes, **campos) -> None:
-        self.passo(nome, motivo, comando, tabela=tabela, **campos)
+    def gerir(self, nome: str, motivo: str, comando: str, tabela: bytes, *, agora: int = AGORA, **campos) -> None:
+        self.passo(nome, motivo, comando, tabela=tabela, agora=agora, **campos)
+
+    def registrar(self, nome: str, motivo: str, manifesto: bytes, *, kernel: bytes = KERNEL,
+                  politica: Optional[bytes] = None, agora: int = AGORA) -> None:
+        self.passo(nome, motivo, "registrar", politica, kernel=kernel.hex(), manifesto=manifesto, agora=agora)
 
     def complementar(self, nome: str, motivo: str, manifesto: bytes, arvore: Arvore, pos: int, *,
                      modulo: Optional[bytes] = None, prova: Optional[bytes] = None, geracao: Optional[int] = None,
-                     kernel: bytes = KERNEL, politica: Optional[bytes] = None) -> None:
+                     kernel: bytes = KERNEL, politica: Optional[bytes] = None,
+                     agora: int = AGORA, contexto: int = 0, arquivo: Optional[str] = None) -> None:
+        modulo = arvore.modulos[pos] if modulo is None else modulo
         self.passo(nome, motivo, "complementar", politica, kernel=kernel.hex(), manifesto=manifesto,
                    componente=arvore.componentes[pos], geracao=arvore.geracao if geracao is None else geracao,
-                   modulo=arvore.modulos[pos] if modulo is None else modulo,
-                   prova=arvore.prova(pos) if prova is None else prova)
+                   modulo=modulo, prova=arvore.prova(pos) if prova is None else prova,
+                   agora=agora, contexto=contexto, arquivo=arquivo or arquivo_do_modulo(modulo))
 
     def modulo_assinado(self, nome: str, motivo: str, declaracao: bytes, modulo: bytes,
-                        kernel: bytes = KERNEL) -> None:
-        self.passo(nome, motivo, "modulo-assinado", kernel=kernel.hex(), declaracao=declaracao, modulo=modulo)
+                        kernel: bytes = KERNEL, agora: int = AGORA, contexto: int = 0,
+                        arquivo: Optional[str] = None) -> None:
+        self.passo(nome, motivo, "modulo-assinado", kernel=kernel.hex(), declaracao=declaracao,
+                   modulo=modulo, agora=agora, contexto=contexto, arquivo=arquivo or arquivo_do_modulo(modulo))
 
     def documento(self) -> Dict:
         return {"nome": self.nome, "conjunto": self.conjunto, "formato": self.formato, "passos": self.passos}
 
 
 def completo(r: Roteiro) -> None:
-    """Todos os motivos das quatro chamadas, com o estado passando do formato 1 ao 2."""
+    """Todos os motivos, exceto ERRO_CRIPTOGRAFICO e ERRO_PERSISTENCIA, e os 5 comandos."""
     t7, t7g3, t3 = r.t7[2], r.t7[3], r.t3
     man = r.manifesto(t7, 2)
 
     r.gerir("tabela inicial de outro assinante", vr.ASSINATURA_INVALIDA, "iniciar",
             r.tabela(1, {COMPONENTE: 1}, assinante="autoridade 1"))
+    r.gerir("tabela inicial expirada", vr.REVOGACAO_EXPIRADA, "iniciar",
+            r.tabela(1, {COMPONENTE: 1}, expira_em=AGORA - 1))
     r.gerir("tabela inicial", vr.OK, "iniciar", r.tabela(1, {COMPONENTE: 1}))
     r.gerir("iniciar de novo", vr.ESTADO_EXISTENTE, "iniciar", r.tabela(1, {COMPONENTE: 1}))
 
-    # Linha de base: grava um registro de 44 bytes (formato 1 do estado).
+    # Linha de base: assinatura por módulo.
     r.modulo_assinado("linha de base aceita", vr.OK, r.declaracao(MODULOS_9[0]), MODULOS_9[0])
     r.modulo_assinado("linha de base, mesma declaração", vr.OK, r.declaracao(MODULOS_9[0]), MODULOS_9[0])
     r.modulo_assinado("linha de base, outro módulo da publicação", vr.OK, r.declaracao(MODULOS_9[1]), MODULOS_9[1])
-    r.modulo_assinado("linha de base, módulo alterado", vr.ENOKEY, r.declaracao(MODULOS_9[0]), b"outro")
+    r.modulo_assinado("linha de base, módulo alterado", vr.ENOKEY, r.declaracao(MODULOS_9[0]),
+                      montar_modulo_elf("ipu6-a", payload=b"alterado"))
     r.modulo_assinado("linha de base, outra publicação com a mesma versão", vr.ROLLBACK,
                       r.declaracao(MODULOS_9[0], publicacao=bytes(32)), MODULOS_9[0])
     r.modulo_assinado("linha de base, kernel de outro sistema", vr.KERNEL_INCOMPATIVEL,
                       r.declaracao(MODULOS_9[0]), MODULOS_9[0], kernel=OUTRO_KERNEL)
 
-    # Rota complementar: a primeira aceitação passa o estado para o formato 2.
-    r.complementar("manifesto aceito", vr.OK, man, t7, 0)
-    r.complementar("mesmo manifesto, comprovante reaproveitado", vr.OK, man, t7, 1)
+    # Registro antecipado (`registrar`) e reaproveitamento do comprovante na rota complementar.
+    r.registrar("registrar manifesto v2 na instalação", vr.OK, man)
+    r.complementar("primeiro módulo após registrar reaproveita comprovante", vr.OK, man, t7, 0)
+    r.complementar("segundo módulo reaproveita comprovante", vr.OK, man, t7, 1)
     r.complementar("outro módulo da árvore", vr.OK, man, t7, 3)
     r.complementar("componente sem autorização", vr.COMPONENTE_NAO_AUTORIZADO, man, t7, 4)
+
+    # R2: assinatura, autoridade, árvore ambígua, formato e kernel.
     forjado = r.manifesto(t7, 3)
     r.complementar("assinatura alterada", vr.ASSINATURA_INVALIDA, forjado[:-1] + bytes([forjado[-1] ^ 1]), t7, 0)
     r.complementar("assinado pela chave de outra autoridade", vr.ASSINATURA_INVALIDA,
@@ -243,11 +306,21 @@ def completo(r: Roteiro) -> None:
                    principal, 0)
     r.complementar("kernel de outro sistema", vr.KERNEL_INCOMPATIVEL, man, t7, 0, kernel=OUTRO_KERNEL)
     r.complementar("manifesto do outro formato", vr.FORMATO_INVALIDO, r.manifesto(t7, 3, formato=3 - r.formato), t7, 0)
+
+    # R3: relógio monotônico, expiração e versão.
+    r.complementar("relógio regressivo", vr.RELOGIO_REGRESSIVO, man, t7, 0, agora=AGORA - 1)
+    r.complementar("tabela de revogação expirada na carga", vr.REVOGACAO_EXPIRADA, man, t7, 0,
+                   agora=EXPIRA_REVOGACAO + 1)
+    r.complementar("manifesto expirado", vr.MANIFESTO_EXPIRADO,
+                   r.manifesto(t7, 3, expira_em=AGORA - 1), t7, 0)
     r.complementar("versão antiga", vr.ROLLBACK, r.manifesto(t7, 1), t7, 0)
-    r.complementar("outro manifesto com a mesma versão", vr.ROLLBACK, r.manifesto(t7, 2, permissoes=3), t7, 0)
-    r.complementar("permissão acima da autorizada", vr.PERMISSAO_NEGADA, r.manifesto(t7, 3, permissoes=9), t7, 0)
+    r.complementar("outro manifesto com a mesma versão", vr.ROLLBACK,
+                   r.manifesto(t7, 2, permissoes=vr.ADM_CARGA_NORMAL | vr.ADM_CARGA_LOCKDOWN), t7, 0)
+
+    # R4 e R5: estrutura e caminho de Merkle.
     r.complementar("prova curta", vr.ENOPKG, man, t7, 0, prova=t7.prova(0)[:-32])
-    r.complementar("módulo alterado", vr.ENOKEY, man, t7, 2, modulo=b"video: driver, alterado")
+    r.complementar("módulo alterado", vr.ENOKEY, man, t7, 2,
+                   modulo=montar_modulo_elf("nvidia-uvm", payload=b"adulterado"))
     r.complementar("prova de outra árvore", vr.ENOKEY, man, t7, 1, modulo=t3.modulos[1], prova=t3.prova(1))
     r.complementar("posição fora da faixa", vr.POSICAO_INVALIDA, man, t7, 0,
                    prova=struct.pack(">I", len(t7.modulos)) + t7.prova(4)[4:])
@@ -255,7 +328,16 @@ def completo(r: Roteiro) -> None:
                    r.manifesto(t7, 3, niveis_a_mais=1), t7, 0, prova=t7.prova(0) + bytes(32))
     r.complementar("geração declarada diferente da folha", vr.ENOKEY, man, t7, 0, geracao=3)
 
-    # Revogação.
+    # R7: vínculo ELF (ataque do ext4) e máscara de admissão pré-carga.
+    t7_ext4 = Arvore(r.formato, 7, [MODULO_EXT4], [COMPONENTE], 2)
+    r.complementar("ext4 publicado pela autoridade nvidia", vr.NOME_MODULO_NAO_AUTORIZADO,
+                   r.manifesto(t7_ext4, 3), t7_ext4, 0)
+    r.complementar("permissão acima da autorizada", vr.PERMISSAO_NEGADA,
+                   r.manifesto(t7, 3, permissoes=vr.ADM_CARGA_NORMAL | vr.ADM_CARGA_POS_BOOT), t7, 0)
+    r.complementar("carga em lockdown sem bit no manifesto", vr.PERMISSAO_NEGADA,
+                   man, t7, 0, contexto=vr.CTX_LOCKDOWN)
+
+    # R6: revogação.
     r.gerir("tabela nova", vr.OK, "revogar", r.tabela(2, {COMPONENTE: 3}))
     r.gerir("mesma tabela", vr.OK, "revogar", r.tabela(2, {COMPONENTE: 3}))
     r.gerir("outra tabela com a mesma versão", vr.ROLLBACK, "revogar", r.tabela(2, {COMPONENTE: 4}))
@@ -277,11 +359,78 @@ def completo(r: Roteiro) -> None:
     r.complementar("mesmo manifesto assinado pela chave nova", vr.OK, reassinado, t7g3, 1, politica=nova)
     r.complementar("de volta à chave antiga", vr.OK, man3, t7g3, 2)
 
-    # Linha de base num estado do formato 2 e uma árvore que entra antes da 7 no estado.
+    # Avanço de relógio e outra árvore/autoridade.
+    t_novo = AGORA + 60
     r.modulo_assinado("linha de base, publicação nova", vr.OK,
                       r.declaracao(MODULOS_9[0], versao=2, geracao=3, publicacao=hashlib.sha256(b"2").digest()),
-                      MODULOS_9[0])
-    r.complementar("árvore de outra autoridade", vr.OK, r.manifesto(t3, 1, autoridade=2), t3, 2)
+                      MODULOS_9[0], agora=t_novo)
+    r.complementar("árvore de outra autoridade", vr.OK, r.manifesto(t3, 1, autoridade=2), t3, 1, agora=t_novo)
+
+    # Revisão do PR #8: caminhos que o diferencial ainda não cobria.
+    validade = vr.VALIDADE_MAXIMA_PADRAO
+    r.complementar("comprovante reaproveitado mais tarde", vr.OK, man3, t7g3, 0, agora=t_novo + 100)
+    t1 = t_novo + 100
+    r.complementar("relógio depois do comprovante reaproveitado", vr.RELOGIO_REGRESSIVO, man3, t7g3, 0,
+                   agora=t_novo + 50)
+    r.complementar("módulo autorizado no arquivo ext4.ko", vr.NOME_MODULO_NAO_AUTORIZADO, man3, t7g3, 0,
+                   agora=t1, arquivo="ext4.ko")
+    r.complementar("carga pós-boot sem bit", vr.PERMISSAO_NEGADA, man3, t7g3, 0, agora=t1, contexto=vr.CTX_POS_BOOT)
+    r.complementar("carga em lockdown e pós-boot sem bits", vr.PERMISSAO_NEGADA, man3, t7g3, 0, agora=t1,
+                   contexto=vr.CTX_LOCKDOWN | vr.CTX_POS_BOOT)
+
+    def arvore_de(modulo: bytes) -> Arvore:
+        return Arvore(r.formato, 7, [modulo], [COMPONENTE], 3)
+
+    for nome, motivo, modulo in (
+        ("livepatch com valor N", vr.PERMISSAO_NEGADA,
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("livepatch=N",), payload=b"lp")),
+        (".modinfo sem \\0 final", vr.FORMATO_INVALIDO,
+         montar_modulo_elf("nvidia", licenca="GPL", sem_nul_final=True, payload=b"sem nul")),
+        ("módulo sem licença exige o bit de proprietário", vr.PERMISSAO_NEGADA,
+         montar_modulo_elf("nvidia", licenca=None, payload=b"sem licenca")),
+    ):
+        a = arvore_de(modulo)
+        r.complementar(nome, motivo, r.manifesto(a, 4), a, 0, agora=t1)
+    a_ext4 = arvore_de(MODULO_EXT4)
+    r.complementar("sombrear ext4 sem o bit de substituição", vr.PERMISSAO_NEGADA, r.manifesto(a_ext4, 4), a_ext4, 0,
+                   agora=t1, politica=r.montar_politica(nomes_nvidia=("ext4", *NOMES_NVIDIA)))
+    r.complementar("manifesto com validade excessiva", vr.VALIDADE_EXCESSIVA,
+                   r.manifesto(t7g3, 4, expira_em=t1 + validade + 1), t7g3, 0, agora=t1)
+
+    r.registrar("registrar com kernel de outro sistema", vr.KERNEL_INCOMPATIVEL, r.manifesto(t7g3, 4),
+                kernel=OUTRO_KERNEL, agora=t1)
+    r.registrar("registrar manifesto expirado", vr.MANIFESTO_EXPIRADO, r.manifesto(t7g3, 4, expira_em=AGORA - 1),
+                agora=t1)
+    r.registrar("registrar versão antiga", vr.ROLLBACK, r.manifesto(t7, 1), agora=t1)
+    r.registrar("registrar profundidade errada", vr.FORMATO_INVALIDO, r.manifesto(t7g3, 4, niveis_a_mais=1), agora=t1)
+
+    publicacao_2 = hashlib.sha256(b"2").digest()
+    r.modulo_assinado("linha de base, declaração expirada", vr.MANIFESTO_EXPIRADO,
+                      r.declaracao(MODULOS_9[0], versao=3, geracao=3, expira_em=AGORA - 1), MODULOS_9[0], agora=t1)
+    r.modulo_assinado("linha de base, relógio regressivo", vr.RELOGIO_REGRESSIVO,
+                      r.declaracao(MODULOS_9[0], versao=2, geracao=3, publicacao=publicacao_2), MODULOS_9[0], agora=AGORA)
+    r.modulo_assinado("linha de base, ext4", vr.NOME_MODULO_NAO_AUTORIZADO,
+                      r.declaracao(MODULO_EXT4, versao=3, geracao=3), MODULO_EXT4, agora=t1)
+    r.modulo_assinado("linha de base, arquivo ext4.ko", vr.NOME_MODULO_NAO_AUTORIZADO,
+                      r.declaracao(MODULOS_9[0], versao=2, geracao=3, publicacao=publicacao_2), MODULOS_9[0],
+                      agora=t1, arquivo="ext4.ko")
+    r.modulo_assinado("linha de base, validade excessiva", vr.VALIDADE_EXCESSIVA,
+                      r.declaracao(MODULOS_9[0], versao=3, geracao=3, expira_em=t1 + validade + 1), MODULOS_9[0],
+                      agora=t1)
+
+    r.gerir("revogar com relógio regressivo", vr.RELOGIO_REGRESSIVO, "revogar", r.tabela(3, {COMPONENTE: 3}),
+            agora=AGORA)
+    r.gerir("revogar com tabela expirada", vr.REVOGACAO_EXPIRADA, "revogar",
+            r.tabela(3, {COMPONENTE: 3}, expira_em=AGORA - 1), agora=t1)
+    r.gerir("revogar com validade excessiva", vr.VALIDADE_EXCESSIVA, "revogar",
+            r.tabela(3, {COMPONENTE: 3}, expira_em=t1 + validade + 1), agora=t1)
+
+    be = arvore_de(montar_modulo_elf("nvidia-drm", licenca="Dual BSD/GPL", elf32=True, big_endian=True))
+    r.complementar("ELF32 big-endian", vr.OK, r.manifesto(be, 4), be, 0, agora=t1)
+    so_this = arvore_de(montar_modulo_elf(None, nome_this_module="nvidia", licenca="GPL", payload=b"so this"))
+    man_this = r.manifesto(so_this, 5)
+    r.complementar("nome só em this_module", vr.OK, man_this, so_this, 0, agora=t1)
+    r.complementar("tabela do estado expira exatamente agora", vr.OK, man_this, so_this, 0, agora=EXPIRA_REVOGACAO)
 
 
 def curto(r: Roteiro) -> None:
@@ -290,7 +439,8 @@ def curto(r: Roteiro) -> None:
     man = r.manifesto(t7, 2)
     r.gerir("tabela inicial", vr.OK, "iniciar", r.tabela(1, {COMPONENTE: 1}))
     r.modulo_assinado("linha de base aceita", vr.OK, r.declaracao(MODULOS_9[0]), MODULOS_9[0])
-    r.complementar("manifesto aceito", vr.OK, man, t7, 0)
+    r.registrar("registrar manifesto", vr.OK, man)
+    r.complementar("manifesto aceito via comprovante", vr.OK, man, t7, 0)
     r.complementar("mesmo manifesto, comprovante reaproveitado", vr.OK, man, t7, 1)
     forjado = r.manifesto(t7, 3)
     r.complementar("assinatura alterada", vr.ASSINATURA_INVALIDA, forjado[:-1] + bytes([forjado[-1] ^ 1]), t7, 0)
@@ -319,8 +469,8 @@ def documento(executavel: str) -> str:
             validas |= r.a.validas
             cenarios.append(r.documento())
     dados = {
-        "formato": 1,
-        "descricao": "Cenários do verificador de várias raízes: cada passo é uma chamada ao verificador "
+        "formato": 2,
+        "descricao": "Cenários do verificador de várias raízes (spec v2): cada passo é uma chamada ao verificador "
                      "sobre o estado deixado pelo passo anterior. Gerado por "
                      "python3 -m tools.gerar_vetores_varias_raizes --gravar.",
         "assinaturas_validas": sorted(validas),

@@ -1,152 +1,59 @@
-"""Benchmark do verificador em C nos conjuntos de teste.
+"""Benchmark pareado do verificador em C (spec v2): manifesto por pacote × assinatura por módulo.
 
-Para cada variante (padrão e com endereços), conjunto de 128 a 8.192 módulos,
-número de raízes (1, 4 e 16) e conjunto ML-DSA (44, 65 e 87):
+Mantém a árvore principal do kernel fixa (4.230 módulos sintéticos no desenho
+Debian 13, ou os 6.901 módulos reais do corpus Ubuntu 26.04) e compara duas
+rotas complementares equivalentes — mesmas regras R2 a R8, mesma política
+`AMPO` v2 (com nomes ELF), mesma tabela `AMRV` com expiração e mesmo `id_kernel`
+(`AMKI`).
 
-1. gera as entradas com ``tools/conjuntos.py`` (chaves de semente fixa e
-   assinatura determinística, então são sempre as mesmas);
-2. compila ``bench/medir.c`` junto com o verificador de ``verifier/``, uma vez
-   por variante;
-3. roda o medidor, que confere que todo caso é aceito antes de medir e então
-   mede quatro operações: a raiz principal, o caminho complementar, a
-   conferência do manifesto e a verificação complementar completa.
+Uso:
 
-Com uma raiz só não há árvore complementar nem ML-DSA: a configuração roda uma
-vez e fica com ``ml_dsa`` 0.
-
-O padrão é rodar no Debian 13 do Docker, o mesmo da comparação com o patch e da
-medição do ML-DSA. O repositório entra só para leitura e tudo é gerado no
-/tmp do container. ``--local`` roda na própria máquina, com o OpenSSL 3.5 ou
-mais novo que achar (variável ``OPENSSL``, PATH ou Homebrew); serve para
-desenvolver, não para os números do artigo.
-
-Uso, a partir da raiz do repositório:
-
-    python3 -m tools.benchmark                         # resumo no terminal
-    python3 -m tools.benchmark --gravar                # também grava os dados brutos em bench/dados/
-    python3 -m tools.benchmark --local --rodadas 3 --modulos 128
-
-As tabelas saem dos dados brutos: ``python3 -m tools.tabelas_benchmark``.
+    python3 -m tools.benchmark --local --variantes padrao,enderecos \
+      --pacotes 1,2,4,8,16 --modulos-por-pacote 1,2,5,10 > bench/dados/grade-completa.csv
+    python3 -m tools.benchmark --local --carga 2+5 --carga 1+2+5+10 --carga 14+5+2 \
+      > bench/dados/cargas-mistas.csv
+    python3 -m tools.benchmark --local --dados-reais bench/build/corpus-ubuntu \
+      --ml-dsa 44 > bench/dados/pacotes-reais.csv
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
+import json
 import platform
 import shutil
-import statistics
+import struct
 import subprocess
 import sys
-from dataclasses import dataclass, field
+import tempfile
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Sequence, Tuple
 
+from ref.elf_modulo import ler_metadados_elf
+from ref.exemplos import modulos as modulos_brutos
+from ref.merkle import MerkleTree
+from ref.varias_raizes import calcular_id_kernel
 from tools import conjuntos
-from tools.comparar_com_patch import APOIO, IMAGEM, docker
+from tools.comparar_com_patch import APOIO, IMAGEM, RAIZ_DO_REPOSITORIO, docker
 
-RAIZ_DO_REPOSITORIO = Path(__file__).resolve().parent.parent
 MEDIDOR = RAIZ_DO_REPOSITORIO / "bench" / "medir.c"
 VERIFICADOR = RAIZ_DO_REPOSITORIO / "verifier"
-FONTES = ("merkle.c", "mrauth.c", "formatos.c", "arquivos.c")
-DADOS = RAIZ_DO_REPOSITORIO / "bench" / "dados"
-TRABALHO_LOCAL = RAIZ_DO_REPOSITORIO / "bench" / "build"
+FONTES = ("merkle.c", "mrauth.c", "formatos.c", "elf.c", "arquivos.c")
 RODADAS = 30
+MODULOS_KERNEL = 4230
+MAX_PACOTES = 64
 
-OPERACOES = ("principal", "caminho_complementar", "manifesto", "complementar")
-
-Configuracao = Tuple[str, int, int, int]  # variante, módulos, raízes, conjunto ML-DSA (0: sem complementar)
-
-
-def configuracoes(
-    variantes: Iterable[str], modulos: Iterable[int], raizes: Iterable[int], ml_dsa: Iterable[int]
-) -> List[Configuracao]:
-    ml_dsa = list(ml_dsa)
-    saida = []
-    for variante in variantes:
-        for total in modulos:
-            for r in raizes:
-                for conjunto in ml_dsa if r > 1 else [0]:
-                    saida.append((variante, total, r, conjunto))
-    return saida
-
-
-def esperado(config: Configuracao) -> Dict[str, int]:
-    """Quantos itens cada operação verifica numa configuração."""
-    _, total, raizes, _ = config
-    por_arvore = total // raizes
-    if raizes == 1:
-        return {"principal": total}
-    complementares = total - por_arvore
-    return {
-        "principal": por_arvore,
-        "caminho_complementar": complementares,
-        "manifesto": raizes - 1,
-        "complementar": complementares,
-    }
-
-
-@dataclass
-class Medicao:
-    ambiente: List[str] = field(default_factory=list)
-    casos: Dict[Tuple[Configuracao, str], Tuple[int, int]] = field(default_factory=dict)  # (itens, repetições)
-    tempos: Dict[Tuple[Configuracao, str], List[float]] = field(default_factory=dict)  # µs por item
-    memoria: Dict[Configuracao, Tuple[int, int, int]] = field(default_factory=dict)  # pico, entradas, estado
-
-    def configuracoes(self) -> List[Configuracao]:
-        vistas = []
-        for config, _ in self.tempos:
-            if config not in vistas:
-                vistas.append(config)
-        return vistas
-
-    def problemas(self, rodadas: int, esperadas: Sequence[Configuracao]) -> List[str]:
-        """O que falta ou não bate. Vazio quando está tudo certo."""
-        saida = []
-        for config in esperadas:
-            nome = " ".join(map(str, config))
-            if config not in self.memoria:
-                saida.append(f"{nome}: sem medição de memória")
-            for operacao, itens in esperado(config).items():
-                casos = self.casos.get((config, operacao))
-                if casos is None or casos[0] != itens:
-                    saida.append(f"{nome}, {operacao}: {casos[0] if casos else 'nenhum'} itens, esperado {itens}")
-                if len(self.tempos.get((config, operacao), [])) != rodadas:
-                    saida.append(f"{nome}, {operacao}: não tem {rodadas} rodadas")
-        return saida
-
-
-def ler_saida(texto: str) -> Medicao:
-    """Lê a saída de ``executar``: linhas de ambiente e, por configuração, o que ``medir.c`` imprime."""
-    med = Medicao()
-    config: Optional[Configuracao] = None
-    for linha in texto.splitlines():
-        if not linha.strip():
-            continue
-        tipo, _, resto = linha.partition(" ")
-        campos = resto.split()
-        if tipo == "ambiente":
-            med.ambiente.append(resto)
-        elif tipo == "config":
-            config = (campos[0], int(campos[1]), int(campos[2]), int(campos[3]))
-        elif config is None:
-            raise ValueError(f"linha antes de qualquer configuração: {linha!r}")
-        elif tipo == "casos":
-            med.casos[(config, campos[0])] = (int(campos[1]), int(campos[2]))
-        elif tipo == "tempo":
-            med.tempos[(config, campos[0])] = [float(v) for v in campos[1:]]
-        elif tipo == "memoria":
-            med.memoria[config] = (int(campos[0]), int(campos[1]), int(campos[2]))
-        else:
-            raise ValueError(f"linha que não reconheço: {linha!r}")
-    return med
-
-
-# --- Execução: a mesma no host (--local) e dentro do container ---------------------
+CABECALHO = (
+    "arquitetura", "compilador", "openssl", "sistema", "variante", "ml_dsa", "pacotes",
+    "modulos_por_pacote", "modulos_kernel", "rota", "rodada", "lote_us",
+    "complementares_us", "autenticacao_complementar_bytes", "pico_rss_bytes", "estado_final_bytes",
+    "origem_modulos", "id_kernel", "modulos_kernel_bytes", "modulos_complementares_bytes",
+)
 
 
 def flags_do_openssl(openssl: str) -> Tuple[List[str], List[str]]:
-    """Flags de compilação e de ligação da libcrypto: pelo pkg-config ou ao lado do executável."""
     if shutil.which("pkg-config"):
         cflags = subprocess.run(["pkg-config", "--cflags", "libcrypto"], capture_output=True, text=True)
         libs = subprocess.run(["pkg-config", "--libs", "libcrypto"], capture_output=True, text=True)
@@ -159,7 +66,6 @@ def flags_do_openssl(openssl: str) -> Tuple[List[str], List[str]]:
 
 
 def compilar(destino: Path, openssl: str, variantes: Iterable[str]) -> Tuple[Dict[str, Path], List[str]]:
-    """Compila o medidor uma vez por variante. Devolve os executáveis e os avisos do compilador."""
     destino.mkdir(parents=True, exist_ok=True)
     cflags, libs = flags_do_openssl(openssl)
     fontes = [str(MEDIDOR)] + [str(VERIFICADOR / f) for f in FONTES]
@@ -182,150 +88,257 @@ def primeira_linha(comando: Sequence[str]) -> str:
         execucao = subprocess.run(list(comando), capture_output=True, text=True)
     except OSError:
         return "não encontrado"
-    return (execucao.stdout or execucao.stderr).strip().splitlines()[0] if (execucao.stdout or execucao.stderr).strip() else "?"
+    texto = (execucao.stdout or execucao.stderr).strip()
+    return texto.splitlines()[0] if texto else "?"
 
 
 def sistema() -> str:
     os_release = Path("/etc/os-release")
     if os_release.exists():
-        for linha in os_release.read_text().splitlines():
+        for linha in os_release.read_text(encoding="utf-8").splitlines():
             if linha.startswith("PRETTY_NAME="):
                 return linha.split("=", 1)[1].strip('"')
     return platform.platform()
 
 
-def executar(
-    trabalho: Path, openssl: str, rodadas: int, variantes: Sequence[str], modulos: Sequence[int],
-    raizes: Sequence[int], ml_dsa: Sequence[int],
-) -> str:
-    """Gera os conjuntos, compila e mede. Devolve o texto que ``ler_saida`` lê."""
-    linhas = [
-        f"ambiente arquitetura: {platform.machine()}",
-        f"ambiente compilador: {primeira_linha(['cc', '--version'])}",
-        f"ambiente openssl: {primeira_linha([openssl, 'version'])}",
-        f"ambiente sistema: {sistema()}",
-        f"ambiente rodadas: {rodadas}",
-    ]
-    pasta = trabalho / "conjuntos"
-    conjuntos.gravar_arquivos(pasta, openssl, variantes, modulos, raizes, ml_dsa)
-    executaveis, avisos = compilar(trabalho / "build", openssl, variantes)
-    linhas.append(f"ambiente avisos ao compilar: {'; '.join(avisos) or 'nenhum'}")
-
-    for config in configuracoes(variantes, modulos, raizes, ml_dsa):
-        variante, total, r, conjunto = config
-        argumentos = [str(executaveis[variante]), str(pasta / variante / f"{total}x{r}"),
-                      str(conjunto or ml_dsa[0]), str(rodadas)]  # fmt: skip
-        execucao = subprocess.run(argumentos, capture_output=True, text=True)
-        if execucao.returncode != 0:
-            raise SystemExit(f"o medidor falhou em {' '.join(map(str, config))}:\n{execucao.stderr}")
-        linhas.append("config " + " ".join(map(str, config)))
-        linhas += execucao.stdout.splitlines()
-    return "\n".join(linhas) + "\n"
+def pacotes_sinteticos(tamanhos: Sequence[int]):
+    """Gera pacotes sintéticos de módulos ELF `.ko` válidos e determinísticos."""
+    inicio = MODULOS_KERNEL
+    for indice_pacote, tamanho in enumerate(tamanhos, start=1):
+        yield conjuntos.modulos_elf_sinteticos(tamanho, inicio=inicio, prefixo=f"pkg{indice_pacote}")
+        inicio += tamanho
 
 
-def rodar_no_docker(rodadas: int, variantes, modulos, raizes, ml_dsa) -> str:
-    if docker("info").returncode != 0:
-        raise SystemExit("Precisa do Docker rodando (ou use --local).")
+def carregar_modulos(pasta: Path) -> List[bytes]:
+    arquivos = sorted(pasta.rglob("*.ko"))
+    if not arquivos:
+        raise SystemExit(f"nenhum .ko descompactado em {pasta}")
+    return [arquivo.read_bytes() for arquivo in arquivos]
+
+
+def carregar_corpus(pasta: Path, nomes: Sequence[str]):
+    diretorio = pasta / "pacotes"
+    pacotes = {p.name: p for p in sorted(diretorio.glob("*")) if p.is_dir()}
+    if not nomes:
+        nomes = sorted(pacotes)
+    if not 1 <= len(nomes) <= MAX_PACOTES or len(set(nomes)) != len(nomes) or any(nome not in pacotes for nome in nomes):
+        raise SystemExit(f"selecione de 1 a {MAX_PACOTES} pacotes distintos em {diretorio}")
+
+    modulos_principais = carregar_modulos(pasta / "principal")
+    carga = tuple(carregar_modulos(pacotes[nome]) for nome in nomes)
+
+    meta_arquivo = pasta / "kernel-meta.json"
+    if meta_arquivo.is_file():
+        meta = json.loads(meta_arquivo.read_text(encoding="utf-8"))
+        vermagic = meta["vermagic"].encode("ascii")
+        build_id = bytes.fromhex(meta["build_id_hex"])
+    else:
+        vermagic = conjuntos.VERMAGIC_PADRAO
+        imagem = pasta / "vmlinuz"
+        if not imagem.is_file():
+            raise SystemExit(f"kernel-meta.json e vmlinuz ausentes em {pasta}")
+        build_id = hashlib.sha1(imagem.read_bytes()).digest()
+
+    return vermagic, build_id, modulos_principais, [("reais:" + "+".join(nomes), carga)]
+
+
+def montar_principal(mods: Sequence[bytes], caminho_casos: Path):
+    principal = conjuntos.Arvore(0, 0, 0, list(mods), MerkleTree(mods))
+    raiz_bytes = struct.pack(">I", principal.raiz.levels) + principal.raiz.hash
+    with caminho_casos.open("wb") as arquivo:
+        conjuntos.gravar_casos([principal], arquivo)
+    return principal.raiz, raiz_bytes, len(mods), sum(map(len, mods))
+
+
+def arvores_complementares(variante: str, pacotes: Sequence[Sequence[bytes]],
+                           nomes_principais: Sequence[str] = ()):
+    for arvore, mods in enumerate(pacotes, start=1):
+        mods_lista = list(mods)
+        nomes, permissoes = conjuntos.extrair_nomes_e_permissoes(mods_lista, nomes_principais=nomes_principais)
+        construida = conjuntos.arvore_complementar(variante, arvore, arvore, conjuntos.GERACAO, mods_lista)
+        yield conjuntos.Arvore(arvore, arvore, conjuntos.GERACAO, mods_lista, construida,
+                               nomes=nomes, permissoes=permissoes)
+
+
+def preparar(pasta: Path, variante: str, raiz_principal: bytes, casos_principais: Path,
+             arvores: Sequence[conjuntos.Arvore], assinador, kernel: bytes,
+             nomes_principais: Sequence[str] = ()):
+    meta = conjuntos.montar_metadados(
+        variante, arvores, assinador.conjunto, assinador, kernel=kernel, nomes_principais=nomes_principais,
+    )
+    casos_merkle = conjuntos.casos(arvores)
+    casos_assinados = bytearray()
+    bytes_merkle = sum(map(len, meta.manifestos.values()))
+    bytes_assinados = 0
+    for arvore in arvores:
+        hashes = b"".join(hashlib.sha256(modulo).digest() for modulo in arvore.modulos)
+        publicacao = hashlib.sha256(hashes).digest()
+        for i, modulo in enumerate(arvore.modulos):
+            corpo = conjuntos.corpo_declaracao_modulo(
+                arvore.id, arvore.id, conjuntos.VERSAO, conjuntos.EXPIRA_MANIFESTO, kernel, arvore.permissoes,
+                publicacao, arvore.componente, arvore.geracao, modulo,
+            )
+            declaracao = assinador.assinar(f"autoridade-{arvore.id}", corpo)
+            casos_assinados += struct.pack(">IIQI", arvore.id, arvore.componente, arvore.geracao, len(modulo))
+            casos_assinados += modulo + struct.pack(">I", len(declaracao)) + declaracao
+            bytes_assinados += len(declaracao)
+            bytes_merkle += len(arvore.prova(i))
+
+    rotas = (("pacote", casos_merkle, bytes_merkle), ("assinado", casos_assinados, bytes_assinados))
+    for rota, casos_bytes, total_bytes in rotas:
+        destino = pasta / rota
+        ml_dsa = destino / f"ml-dsa-{assinador.conjunto}"
+        ml_dsa.mkdir(parents=True)
+        (destino / "raiz.bin").write_bytes(raiz_principal)
+        (destino / "kernel.bin").write_bytes(kernel)
+        with casos_principais.open("rb") as principal, (destino / "casos.bin").open("wb") as arquivo:
+            shutil.copyfileobj(principal, arquivo)
+            arquivo.write(casos_bytes)
+        (ml_dsa / "politica.bin").write_bytes(meta.politica)
+        (ml_dsa / "revogacao.bin").write_bytes(meta.revogacao)
+        if rota == "pacote":
+            for id_arvore, manifesto in meta.manifestos.items():
+                (ml_dsa / f"manifesto-{id_arvore}.bin").write_bytes(manifesto)
+        yield rota, destino, total_bytes
+
+
+def extrair_nomes_principais(mods: Sequence[bytes]) -> Tuple[str, ...]:
+    nomes = []
+    for m in mods:
+        meta = ler_metadados_elf(m)
+        if meta is not None:
+            nomes.append(meta.nome)
+    return tuple(sorted(set(nomes)))
+
+
+def executar(args, saida):
+    openssl = conjuntos.achar_openssl()
+    if openssl is None:
+        raise SystemExit("OpenSSL 3.5 ou mais novo é necessário.")
+    ambiente = (
+        platform.machine(), primeira_linha(["cc", "--version"]),
+        primeira_linha([openssl, "version"]), sistema(),
+    )
+    escritor = csv.writer(saida, lineterminator="\n")
+    escritor.writerow(CABECALHO)
+    with tempfile.TemporaryDirectory() as diretorio:
+        trabalho = Path(diretorio)
+        executaveis, avisos = compilar(trabalho / "bin", openssl, args.variantes)
+        if avisos:
+            raise SystemExit("\n".join(avisos))
+        if args.dados_reais:
+            vermagic, build_id, mods, cargas = carregar_corpus(args.dados_reais, args.pacote_real)
+            nomes_principais = extrair_nomes_principais(mods)
+        else:
+            vermagic, build_id = conjuntos.VERMAGIC_PADRAO, conjuntos.BUILD_ID_PADRAO
+            mods = modulos_brutos(MODULOS_KERNEL)
+            nomes_principais = ("ext4", "nvme", "xfs")
+            tamanhos = args.carga or [(t,) * n for n in args.pacotes for t in args.modulos_por_pacote]
+            cargas = [("sinteticos", tuple(pacotes_sinteticos(carga))) for carga in dict.fromkeys(tamanhos)]
+        casos_principais = trabalho / "principal.bin"
+        raiz_obj, raiz_bytes, total_kernel, bytes_kernel = montar_principal(mods, casos_principais)
+        kernel = calcular_id_kernel(vermagic, build_id, raiz_obj.levels, raiz_obj.hash)
+        del mods
+        assinadores = {c: conjuntos.OpenSSL(c, openssl, trabalho / "chaves") for c in args.ml_dsa}
+        for variante in args.variantes:
+            for origem, pacotes in cargas:
+                tamanhos = tuple(map(len, pacotes))
+                descricao = str(tamanhos[0]) if len(set(tamanhos)) == 1 else "+".join(map(str, tamanhos))
+                bytes_complementares = sum(len(modulo) for pacote in pacotes for modulo in pacote)
+                arvores = list(arvores_complementares(variante, pacotes, nomes_principais=nomes_principais))
+                for conjunto in args.ml_dsa:
+                    with tempfile.TemporaryDirectory(dir=trabalho) as diretorio_casos:
+                        rotas = preparar(Path(diretorio_casos), variante, raiz_bytes, casos_principais, arvores,
+                                         assinadores[conjunto], kernel, nomes_principais=nomes_principais)
+                        for rota, destino, tamanho_bytes in rotas:
+                            comando = [str(executaveis[variante]), str(destino), str(conjunto),
+                                       str(args.rodadas), rota, str(conjuntos.AGORA), "0"]
+                            resultado = subprocess.run(comando, capture_output=True, text=True)
+                            if resultado.returncode != 0 or resultado.stderr:
+                                raise SystemExit(
+                                    f"o medidor falhou em {variante}/{tamanhos}/{conjunto}/{rota}\n{resultado.stderr}"
+                                )
+                            linhas = resultado.stdout.splitlines()
+                            esperados = f"casos {total_kernel} {sum(tamanhos)}"
+                            if not linhas or linhas[0] != esperados or len(linhas[1:]) != args.rodadas:
+                                raise SystemExit(f"casos ou rodadas incompletas em {destino}")
+                            for rodada, linha in enumerate(linhas[1:], start=1):
+                                tempo, complementares, rss, estado_bytes = linha.split()
+                                escritor.writerow((*ambiente, variante, conjunto, len(pacotes), descricao, total_kernel,
+                                                   rota, rodada, tempo, complementares, tamanho_bytes, rss, estado_bytes,
+                                                   origem, kernel.hex(), bytes_kernel, bytes_complementares))
+
+
+def lista(texto, permitidos):
+    valores = texto.split(",")
+    conversao = {str(valor): valor for valor in permitidos}
+    if any(valor not in conversao for valor in valores) or len(set(valores)) != len(valores):
+        raise argparse.ArgumentTypeError(f"valores distintos entre {', '.join(conversao)}")
+    return [conversao[valor] for valor in valores]
+
+
+def carga_mista(texto):
+    try:
+        valores = tuple(int(valor) for valor in texto.split("+"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("use tamanhos separados por +, como 2+5") from None
+    if not 1 <= len(valores) <= MAX_PACOTES or any(not 1 <= n <= 0xFFFFFFFF for n in valores):
+        raise argparse.ArgumentTypeError(f"use de 1 a {MAX_PACOTES} pacotes, com tamanhos positivos em u32")
+    return valores
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local", action="store_true", help="usa o host. O padrão é Debian 13 no Docker")
+    parser.add_argument("--rodadas", type=int, default=RODADAS)
+    parser.add_argument("--variantes", type=lambda s: lista(s, conjuntos.VARIANTES), default=["padrao"])
+    parser.add_argument("--ml-dsa", type=lambda s: lista(s, conjuntos.ML_DSA), default=list(conjuntos.ML_DSA))
+    parser.add_argument("--pacotes", type=lambda s: lista(s, (1, 2, 4, 8, 16)))
+    parser.add_argument("--modulos-por-pacote", type=lambda s: lista(s, (1, 2, 5, 10)))
+    parser.add_argument("--carga", type=carga_mista, action="append", help="tamanhos, por exemplo 2+5")
+    parser.add_argument("--dados-reais", type=Path, help="pasta com kernel-meta.json, principal/ e pacotes/")
+    parser.add_argument("--pacote-real", action="append", help="nome em pacotes/, por padrão usa todos")
+    args = parser.parse_args(argv)
+    if not 1 <= args.rodadas <= 1000:
+        parser.error("--rodadas deve estar entre 1 e 1000")
+    if (args.carga or args.dados_reais) and (args.pacotes or args.modulos_por_pacote):
+        parser.error("a grade, --carga e --dados-reais são modos distintos")
+    if args.dados_reais and args.carga:
+        parser.error("use --carga para entradas sintéticas ou --dados-reais")
+    if args.pacote_real and not args.dados_reais:
+        parser.error("--pacote-real requer --dados-reais")
+    args.pacotes = args.pacotes or [1]
+    args.modulos_por_pacote = args.modulos_por_pacote or [5]
+    if args.local:
+        executar(args, sys.stdout)
+        return
+
     construcao = docker("build", "-q", "-t", IMAGEM, str(APOIO))
     if construcao.returncode != 0:
-        raise SystemExit(f"não consegui montar a imagem:\n{construcao.stderr}")
-    comando = (
-        "cd /repo && python3 -B -m tools.benchmark --local --bruto --trabalho /tmp/bench "
-        f"--rodadas {rodadas} --variantes {','.join(variantes)} --modulos {','.join(map(str, modulos))} "
-        f"--raizes {','.join(map(str, raizes))} --ml-dsa {','.join(map(str, ml_dsa))}"
-    )
-    execucao = docker("run", "--rm", "-v", f"{RAIZ_DO_REPOSITORIO}:/repo:ro", IMAGEM, "sh", "-c", comando)
-    if execucao.returncode != 0:
-        raise SystemExit(f"falhou no container:\n{execucao.stdout}{execucao.stderr}")
-    return execucao.stdout
-
-
-# --- Dados brutos -------------------------------------------------------------------
-
-
-def gravar_dados(med: Medicao, pasta: Path, maquina: str) -> None:
-    pasta.mkdir(parents=True, exist_ok=True)
-    with (pasta / "verificador.csv").open("w", newline="", encoding="utf-8") as arquivo:
-        escritor = csv.writer(arquivo, lineterminator="\n")
-        escritor.writerow(["variante", "modulos", "raizes", "ml_dsa", "operacao", "itens", "repeticoes", "rodada", "microssegundos"])
-        for (config, operacao), valores in med.tempos.items():
-            itens, repeticoes = med.casos[(config, operacao)]
-            for rodada, valor in enumerate(valores, start=1):
-                escritor.writerow([*config, operacao, itens, repeticoes, rodada, f"{valor:.4f}"])
-    with (pasta / "memoria.csv").open("w", newline="", encoding="utf-8") as arquivo:
-        escritor = csv.writer(arquivo, lineterminator="\n")
-        escritor.writerow(["variante", "modulos", "raizes", "ml_dsa", "pico_bytes", "entradas_bytes", "estado_bytes"])
-        for config, valores in med.memoria.items():
-            escritor.writerow([*config, *valores])
-    linhas = [f"- {item}" for item in med.ambiente] + [f"- máquina: {maquina}"]
-    (pasta / "ambiente.txt").write_text("\n".join(linhas) + "\n", encoding="utf-8")
-
-
-def maquina_local() -> str:
-    if platform.system() == "Darwin":
-        cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout
-        return f"{cpu.strip()}, macOS {platform.mac_ver()[0]}"
-    return f"{platform.machine()}, {platform.system()}"
-
-
-def resumo(med: Medicao) -> str:
-    linhas = []
-    for config in med.configuracoes():
-        variante, total, r, conjunto = config
-        nome = f"{variante:9s} {total:5d} módulos, {r:2d} raízes" + (f", ML-DSA-{conjunto}" if conjunto else "")
-        partes = []
-        for operacao in OPERACOES:
-            valores = med.tempos.get((config, operacao))
-            if valores:
-                partes.append(f"{operacao} {statistics.median(valores):.2f} µs")
-        linhas.append(f"{nome}: " + ", ".join(partes))
-    return "\n".join(linhas)
-
-
-def lista_de_inteiros(texto: str) -> List[int]:
-    return [int(x) for x in texto.split(",") if x]
-
-
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Benchmark do verificador em C.")
-    parser.add_argument("--local", action="store_true", help="roda nesta máquina, sem Docker")
-    parser.add_argument("--bruto", action="store_true", help="só imprime a saída bruta (usado dentro do container)")
-    parser.add_argument("--gravar", action="store_true", help="grava os dados brutos")
-    parser.add_argument("--dados", type=Path, default=DADOS, help="pasta dos dados brutos")
-    parser.add_argument("--trabalho", type=Path, default=TRABALHO_LOCAL, help="pasta para conjuntos e executáveis")
-    parser.add_argument("--rodadas", type=int, default=RODADAS)
-    parser.add_argument("--variantes", type=lambda t: t.split(","), default=list(conjuntos.VARIANTES))
-    parser.add_argument("--modulos", type=lista_de_inteiros, default=list(conjuntos.CONJUNTOS))
-    parser.add_argument("--raizes", type=lista_de_inteiros, default=list(conjuntos.RAIZES))
-    parser.add_argument("--ml-dsa", type=lista_de_inteiros, default=list(conjuntos.ML_DSA))
-    args = parser.parse_args(argv)
-    escolha = (args.variantes, args.modulos, args.raizes, args.ml_dsa)
-
-    if args.local:
-        openssl = conjuntos.achar_openssl()
-        if openssl is None:
-            raise SystemExit("Precisa de OpenSSL 3.5 ou mais novo (variável OPENSSL, PATH ou Homebrew).")
-        texto = executar(args.trabalho, openssl, args.rodadas, *escolha)
-        if args.bruto:
-            sys.stdout.write(texto)
-            return 0
-        maquina = maquina_local()
+        raise SystemExit(construcao.stderr)
+    argumentos = ["--local", "--rodadas", str(args.rodadas)]
+    argumentos.extend(("--variantes", ",".join(args.variantes), "--ml-dsa", ",".join(map(str, args.ml_dsa))))
+    volumes = ["-v", f"{RAIZ_DO_REPOSITORIO}:/repo:ro"]
+    if args.dados_reais:
+        diretorio = args.dados_reais.resolve()
+        if not diretorio.is_dir():
+            parser.error("--dados-reais deve apontar para uma pasta")
+        volumes.extend(("-v", f"{diretorio}:/dados:ro"))
+        argumentos.extend(("--dados-reais", "/dados"))
+        for nome in args.pacote_real or ():
+            argumentos.extend(("--pacote-real", nome))
+    elif args.carga:
+        for carga in args.carga:
+            argumentos.extend(("--carga", "+".join(map(str, carga))))
     else:
-        from tools.medir_ml_dsa import maquina as maquina_docker
-
-        texto = rodar_no_docker(args.rodadas, *escolha)
-        maquina = maquina_docker()
-
-    med = ler_saida(texto)
-    print("\n".join(med.ambiente))
-    print(resumo(med))
-    problemas = med.problemas(args.rodadas, configuracoes(*escolha))
-    if args.gravar:
-        gravar_dados(med, args.dados, maquina)
-        print(f"\ndados brutos gravados em {args.dados}")
-    print("\ntudo certo" if not problemas else "\nHÁ PROBLEMAS\n" + "\n".join(problemas))
-    return 0 if not problemas else 1
+        argumentos.extend(("--pacotes", ",".join(map(str, args.pacotes)),
+                           "--modulos-por-pacote", ",".join(map(str, args.modulos_por_pacote))))
+    resultado = docker("run", "--rm", *volumes, "-w", "/repo",
+                       IMAGEM, "python3", "-B", "-m", "tools.benchmark", *argumentos)
+    if resultado.returncode != 0:
+        raise SystemExit(resultado.stderr)
+    sys.stdout.write(resultado.stdout)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

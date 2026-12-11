@@ -15,9 +15,9 @@ Gerado por `python3 -m tools.comparar_com_patch --gravar` (precisa de Docker). A
 
 ## Ambiente
 
-- arquitetura: aarch64
+- arquitetura: x86_64
 - compilador: gcc (Debian 14.2.0-19) 14.2.0
-- openssl: OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
+- openssl: OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
 - imagem: Debian GNU/Linux 13 (trixie)
 - avisos ao compilar a ferramenta com `-Wall -Wextra`: `patch-v5/scripts/modules-merkle-tree.c:274:36`: comparison of integer expressions of different signedness: 'unsigned int' and 'int' [-Wsign-compare]
 - avisos ao compilar o verificador com `-Wall -Wextra`: nenhum

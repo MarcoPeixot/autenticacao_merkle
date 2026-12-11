@@ -1,20 +1,54 @@
 # Autenticação de módulos com múltiplas raízes
 
-Versão implementada no protótipo da S3. A raiz principal segue o patch v5. As
-árvores complementares têm um manifesto assinado por versão e vinculam seu
-identificador à folha. O conjunto ML-DSA é escolhido na política. O formato
-final da folha fica sujeito à revisão do grupo.
+Especificação do protocolo e dos formatos binários do verificador. A raiz
+principal segue o patch v5 de Weißschuh. As árvores complementares usam um
+manifesto assinado com ML-DSA por versão de pacote, vinculam o identificador da
+árvore à folha, exigem vínculo criptográfico e estrutural entre componente e
+nome ELF do módulo e ao nome do arquivo, aplicam bits de admissão pré-carga e
+barram rollback e congelamento com expiração temporal limitada pela política e
+relógio monotônico.
 
 ## Convenções
 
-- `u8`, `u32` e `u64` são inteiros sem sinal de 1, 4 e 8 bytes em big-endian.
-- `||` concatena bytes. Os campos aparecem na ordem indicada, sem preenchimento.
-  Hashes SHA-256 têm 32 bytes. Marcadores como `AMMF` são quatro bytes ASCII.
-  Cada objeto ocupa exatamente o comprimento definido pelos seus campos.
+- `u8`, `u16`, `u32` e `u64` são inteiros sem sinal de 1, 2, 4 e 8 bytes em
+  big-endian.
+- `||` concatena bytes na ordem indicada, sem preenchimento. Hashes SHA-256 têm
+  32 bytes. Marcadores como `AMMF` são quatro bytes ASCII. Cada objeto ocupa
+  exatamente o comprimento definido pelos seus campos.
 - Os identificadores de árvore e de autoridade usam `0` para a raiz principal.
-  Cada árvore complementar tem um identificador único na política e pertence
-  a uma autoridade. Os identificadores de componente são `u32` e têm o mesmo
-  significado na política, na folha e na tabela de revogação.
+  Cada árvore complementar tem um identificador único na política e pertence a
+  uma única autoridade. Os identificadores de componente são `u32` e têm o
+  mesmo significado na política, na folha e na tabela de revogação.
+- Timestamps (`agora`, `expira_em`, `ultimo_tempo`) são inteiros positivos em
+  segundos Unix UTC (`u64 > 0`).
+
+## Identificador do kernel compatível (`AMKI`)
+
+Um kernel em execução não consegue armazenar dentro da própria imagem o SHA-256
+dos bytes completos dessa mesma imagem (isso exigiria um ponto fixo de SHA-256)
+nem dispõe em memória da imagem compactada `vmlinuz` em disco. Em vez disso, o
+verificador e a infraestrutura de assinatura derivam um identificador de 32
+bytes exclusivamente de valores presentes na memória somente leitura do kernel
+em execução e nos artefatos de compilação, sem circularidade:
+
+```text
+id_kernel = SHA-256(
+    "AMKI" || 0x01 ||
+    len(vermagic):u16 || vermagic ||
+    len(build_id):u8 || build_id ||
+    níveis_principal:u32 || raiz_principal:32
+)
+```
+
+- `vermagic`: string ASCII `VERMAGIC_STRING` (`include/linux/vermagic.h`, 1 a
+  255 bytes sem `\0`), já usada pelo carregador do Linux para casar ABI,
+  versão e opções de compilação (`SMP`, `preempt`, `mod_unload`, `modversions`).
+- `build_id`: bytes brutos de `vmlinux_build_id` (`<linux/buildid.h>`, nota ELF
+  `NT_GNU_BUILD_ID`, 1 a 64 bytes — tipicamente 20 bytes SHA-1 ou 32 bytes
+  SHA-256), calculados pelo linker sobre as seções de `vmlinux` excluindo o
+  próprio campo da nota, eliminando qualquer circularidade.
+- `níveis_principal` e `raiz_principal`: profundidade e raiz de Merkle da árvore
+  principal já embutidas em `vmlinux` pelo patch v5 antes da ligação final.
 
 ## Árvore e prova
 
@@ -34,51 +68,128 @@ nível ímpar. Uma árvore complementar tem pelo menos uma folha e profundidade
 menor que o número de folhas assinado no manifesto.
 
 A raiz principal e sua profundidade vêm da configuração íntegra do protótipo,
-que representa os valores embutidos no kernel. O patch verifica o tamanho da
-prova e o caminho. Na árvore principal vazia, a profundidade é zero e a raiz
-tem 32 bytes zero. A variante com endereços aplica-se às árvores complementares.
-Nela, `nível = 0` nos pais das folhas e aumenta a cada subida. `índice` é a
-posição do nó nesse nível, contada da esquerda a partir de zero. Ao verificar
-uma prova, o índice no nível `n` é a posição da folha dividida por `2^(n + 1)`,
-arredondada para baixo. O formato da folha e o comprimento da prova são
-iguais nas duas compilações.
+que representa os valores embutidos no kernel. A rota principal (R1) reproduz o
+patch v5 sobre bytes brutos. Na árvore principal vazia, a profundidade é zero e
+a raiz tem 32 bytes zero. A variante com endereços aplica-se às árvores
+complementares: `nível = 0` nos pais das folhas e aumenta a cada subida;
+`índice` é a posição do nó nesse nível (`posição >> (nível + 1)`). O formato da
+folha e o comprimento da prova são iguais nas duas compilações.
 
-## Manifesto complementar
+## Metadados ELF do módulo complementar
+
+Para vincular o componente ao módulo real que o kernel carregará — impedindo,
+por exemplo, que a autoridade da NVIDIA publique um módulo chamado `ext4` em
+sua própria árvore —, todo módulo verificado na rota complementar ou na linha
+de base deve ser um objeto ELF válido (ELF32 ou ELF64, little-endian ou
+big-endian) contendo exatamente uma seção `.modinfo`, não vazia e terminada
+por `\0`. O kernel lê os valores de `.modinfo` com `strcmp`, que passaria do
+fim de uma seção sem `\0` final; recusar esse caso garante que o verificador e
+o kernel leiam as mesmas entradas.
+
+1. **Extração e canonicalização do nome:** o verificador percorre todas as
+   entradas `chave=valor` terminadas por `\0` em `.modinfo`. Aceita no máximo
+   uma entrada `name=`. Se `.gnu.linkonce.this_module` também estiver presente,
+   lê o campo `struct module.name` no deslocamento definido por `include/linux/module.h`
+   (24 bytes em ELF64, 12 bytes em ELF32; até 55 caracteres terminados por `\0`)
+   e exige que ambos os nomes coincidam após canonicalização. Se `.modinfo` não
+   tiver `name=`, usa `.gnu.linkonce.this_module`; se nenhum fornecer nome
+   válido, recusa com `FORMATO_INVALIDO`. A canonicalização substitui `'-'` por
+   `'_'`, exige comprimento entre 1 e 55 bytes e apenas caracteres `[A-Za-z0-9_]`.
+2. **Licença proprietária:** o verificador examina todas as entradas `license=`
+   em `.modinfo`. Se não houver nenhuma entrada ou se qualquer licença não for
+   compatível com GPL segundo `license_is_gpl_compatible()` do kernel Linux
+   (`"GPL"`, `"GPL v2"`, `"GPL and additional rights"`, `"Dual BSD/GPL"`,
+   `"Dual MIT/GPL"`, `"Dual MPL/GPL"`), o módulo exige o bit
+   `ADM_MODULO_PROPRIETARIO`.
+3. **Livepatch:** se existir qualquer entrada `livepatch=`, com qualquer valor,
+   o módulo exige o bit `ADM_LIVEPATCH`. É o critério de
+   `check_modinfo_livepatch` no kernel, que só olha se a entrada existe.
+4. **Nome do arquivo:** o carregador informa o caminho do arquivo do módulo. O
+   verificador o reduz como o kmod (`path_to_modname`): nome-base até o primeiro
+   `.`, com `-` trocado por `_`, e exige que o resultado seja igual ao nome
+   canônico do ELF; senão recusa com `NOME_MODULO_NAO_AUTORIZADO`. O depmod
+   escolhe o módulo pelo nome do arquivo e põe `updates/` antes de `kernel/`;
+   sem esta regra, um `updates/ext4.ko` com nome interno autorizado sombrearia o
+   `ext4` da árvore principal. Entradas `alias=` de `.modinfo` não são
+   conferidas: fazem o modprobe carregar um módulo autorizado quando outro nome
+   é pedido, sem tirar o original do lugar.
+
+## Máscara de admissão pré-carga e contexto de carga
+
+No Linux padrão, depois de carregado, um módulo `.ko` executa em ring 0 com os
+mesmos privilégios do kernel; nenhuma máscara de bits no verificador consegue
+confinar acessos de memória de código já carregado. Por isso, o campo
+`permissoes:u64` define **gates de admissão pré-carga**, verificados antes da
+execução do módulo com base no contexto do sistema e nos metadados ELF:
+
+| Bit | Valor | Nome | Significado prático (antes da carga) |
+| ---: | --- | --- | --- |
+| 0 | `0x01` | `ADM_CARGA_NORMAL` | Permite admitir o módulo em operação normal (fora de lockdown). |
+| 1 | `0x02` | `ADM_CARGA_LOCKDOWN` | Permite admitir o módulo quando o kernel está em modo `lockdown` (ex.: Secure Boot). Sem este bit, o código nunca entra em ring 0 sob lockdown. |
+| 2 | `0x04` | `ADM_CARGA_POS_BOOT` | Permite admitir o módulo após a fase inicial de boot (initramfs). Sem este bit, módulos da autoridade só entram durante o boot inicial. |
+| 3 | `0x08` | `ADM_MODULO_PROPRIETARIO` | Permite admitir módulo cuja licença em `.modinfo` não seja compatível com GPL (taint `P`). |
+| 4 | `0x10` | `ADM_SUBSTITUIR_PRINCIPAL` | Permite admitir módulo cujo nome canônico conste na lista de módulos da árvore principal (`nomes_principais` na política), barrando por padrão sombreamento via `depmod`. |
+| 5 | `0x20` | `ADM_LIVEPATCH` | Permite admitir módulo marcado com `livepatch=Y` em `.modinfo`. |
+| 6–63 | — | Reservados | Devem ser `0`; qualquer bit reservado resulta em `FORMATO_INVALIDO`. |
+
+O verificador recebe do carregador o byte `contexto_carga:u8`:
+- bit 0 (`0x01`, `CTX_LOCKDOWN`): kernel em modo lockdown;
+- bit 1 (`0x02`, `CTX_POS_BOOT`): sistema já concluiu o boot inicial;
+- bits 2–7: reservados (devem ser `0`).
+
+Na avaliação de R7, o conjunto de bits exigidos para a carga é:
+- `ADM_CARGA_LOCKDOWN` se `CTX_LOCKDOWN` estiver ativo; caso contrário, `ADM_CARGA_NORMAL`;
+- unido a `ADM_CARGA_POS_BOOT` se `CTX_POS_BOOT` estiver ativo;
+- unido a `ADM_MODULO_PROPRIETARIO` se a licença ELF não for GPL-compatível;
+- unido a `ADM_SUBSTITUIR_PRINCIPAL` se o nome canônico ELF constar em `nomes_principais`;
+- unido a `ADM_LIVEPATCH` se o módulo declarar `livepatch=Y`.
+
+Todos os bits pedidos no manifesto devem estar autorizados na política
+(`(pedidas & ~autorizadas) == 0`) e todos os bits exigidos para a carga devem
+estar presentes tanto no manifesto quanto na política (`(exigidas & ~pedidas) == 0`
+e `(exigidas & ~autorizadas) == 0`).
+
+## Manifesto complementar (`AMMF`)
 
 | Campo | Codificação | Valor |
 | --- | --- | --- |
 | Marcador | 4 bytes | `AMMF` |
 | Formato | `u8` | `1` na compilação padrão e `2` na compilação com endereços |
-| Árvore | `u32` | Identificador complementar |
-| Autoridade | `u32` | Identificador da chave na política |
+| Árvore | `u32` | Identificador complementar (`> 0`) |
+| Autoridade | `u32` | Identificador da chave na política (`> 0`) |
 | Versão da árvore | `u64` | Positiva e crescente a cada novo manifesto da árvore |
-| Kernel compatível | 32 bytes | SHA-256 dos bytes da imagem do kernel alvo |
+| Expira em | `u64` | Timestamp UTC Unix (`> 0`) após o qual o manifesto é recusado |
+| Kernel compatível | 32 bytes | `id_kernel` (`AMKI`) do kernel alvo |
 | Número de folhas | `u32` | Maior que zero |
-| Profundidade | `u8` | Calculada a partir do número de folhas |
-| Raiz | 32 bytes | Hash de Merkle |
-| Permissões pedidas | `u64` | Máscara de permissões solicitadas para os módulos do manifesto |
-| Assinatura | Tamanho da tabela abaixo | ML-DSA sobre os 98 bytes anteriores |
+| Profundidade | `u8` | `max(1, ceil(log2(folhas)))` |
+| Raiz | 32 bytes | Raiz de Merkle |
+| Permissões pedidas | `u64` | Máscara de admissão pré-carga (bits 6–63 iguais a zero) |
+| Assinatura | Tamanho da tabela ML-DSA | ML-DSA sobre os 106 bytes anteriores (contexto vazio) |
 
-O verificador busca a chave pública pelo identificador de autoridade, confere
-a assinatura, consulta a autorização para a árvore e compara o hash do kernel
-com o valor da configuração íntegra. A autoridade incrementa a versão ao
-publicar qualquer alteração nos campos assinados.
-Cada compilação exige o seu formato de manifesto complementar.
+A autoridade incrementa a versão ao publicar qualquer alteração nos campos
+assinados. Cada compilação exige o seu formato de manifesto complementar.
 
-## Política local
+## Política local (`AMPO`)
 
 ```text
-AMPO || 0x01 || conjunto:u8 || chave de revogação || número de autoridades:u32 || autoridades
-autoridade = id:u32 || chave pública || número de autorizações:u32 || autorizações
-autorização = árvore:u32 || componente:u32 || permissões:u64
+política    = AMPO || 0x02 || conjunto:u8 || chave de revogação || validade máxima:u64 ||
+              número de nomes principais:u32 || nomes principais ||
+              número de autoridades:u32 || autoridades
+nome        = comprimento:u8 (1..55) || bytes ASCII canônicos ([A-Za-z0-9_])
+autoridade  = id:u32 (> 0) || chave pública || número de autorizações:u32 || autorizações
+autorização = árvore:u32 (> 0) || componente:u32 || permissões:u64 ||
+              número de nomes autorizados:u32 (> 0) || nomes autorizados
 ```
 
-O dono do sistema provisiona essa política por um canal íntegro. As autoridades
-são ordenadas por identificador e as autorizações por `(árvore, componente)`.
-Identificadores de autoridade e pares de autorização devem ser únicos em
-suas respectivas listas. A chave de revogação é usada para verificar a tabela
-de gerações mínimas. Cada bit setado no manifesto deve estar setado na máscara
-da autorização para aquela árvore e aquele componente.
+O dono do sistema provisiona essa política por canal íntegro. A `validade
+máxima` (`> 0`, em segundos) é o prazo mais longo que um manifesto, uma
+declaração ou uma tabela de revogação pode ter à frente de `agora`. `nomes principais`
+contém os nomes canônicos dos módulos da árvore principal do kernel (ordenados
+lexicograficamente, sem duplicatas; pode ser vazia em testes mínimos). As
+autoridades são ordenadas por `id`, as autorizações por `(árvore, componente)`
+e cada lista de nomes em ordem lexicográfica estrita, sem duplicatas. Cada
+autorização lista ao menos um nome de módulo permitido para aquele par
+`(árvore, componente)`, e usa apenas bits de admissão conhecidos (`0x00..0x3F`).
 
 | Conjunto na política | Algoritmo | Chave pública bruta | Assinatura |
 | --- | --- | ---: | ---: |
@@ -86,102 +197,111 @@ da autorização para aquela árvore e aquele componente.
 | `65` | ML-DSA-65 | 1.952 bytes | 3.309 bytes |
 | `87` | ML-DSA-87 | 2.592 bytes | 4.627 bytes |
 
-A política seleciona um conjunto para o protótipo. Manifestos e tabelas de
-revogação usam ML-DSA sobre os bytes indicados, com contexto vazio.
+Manifestos, declarações e tabelas de revogação usam ML-DSA puro sobre os bytes
+indicados, com contexto vazio (FIPS 204, seção 5.2).
 
-## Revogação e estado de versões
+## Revogação, frescor temporal e estado (`AMRV` e `AMES`)
 
 ```text
-tabela = AMRV || 0x01 || versão:u64 || número de componentes:u32 || entradas || assinatura
-entrada = componente:u32 || geração mínima:u64
-estado = AMES || formato:u8 || tamanho da tabela:u32 || tabela aceita || número de árvores:u32 || versões
-versão de árvore no formato 1 = árvore:u32 || maior versão aceita:u64 || resumo do manifesto aceito
-versão de árvore no formato 2 = registro do formato 1 || comprovante da assinatura:32
-comprovante = SHA-256(conjunto ML-DSA:u8 || chave pública bruta || manifesto completo)
+tabela        = AMRV || 0x01 || versão:u64 || expira_em:u64 ||
+                número de componentes:u32 || entradas || assinatura
+entrada       = componente:u32 || geração mínima:u64
+estado        = AMES || 0x03 || ultimo_tempo:u64 || tamanho da tabela:u32 ||
+                tabela aceita || número de árvores:u32 || versões
+versão árvore = árvore:u32 || maior versão aceita:u64 ||
+                resumo do manifesto:32 || comprovante da assinatura:32
+comprovante   = SHA-256(conjunto ML-DSA:u8 || chave pública bruta || manifesto completo)
 ```
 
 A autoridade de revogação assina todos os campos da tabela que precedem a
-assinatura. As entradas são ordenadas por componente, sem duplicatas. A
-versão da tabela é positiva e componentes ausentes têm geração mínima zero.
-O protótipo é provisionado com uma tabela assinada inicial, que pode estar
-vazia. Aceita uma tabela nova após conferir a assinatura, uma versão superior e
-que nenhuma geração mínima anterior foi reduzida. A reapresentação da mesma
-tabela é idempotente, inclusive com outra assinatura válida dos mesmos bytes.
-Uma versão inferior, ou igual com outros campos assinados, resulta em
-`ROLLBACK`. Uma geração mínima reduzida resulta em `REVOGACAO_REGRESSIVA`.
+assinatura (`25 + 12 × número de componentes` bytes). As entradas são ordenadas
+por componente, sem duplicatas; `versão > 0` e `expira_em > 0`. Componentes
+ausentes têm geração mínima zero.
 
-O estado é íntegro e persistente. Sua lista de versões é ordenada por árvore,
-sem duplicatas. Uma árvore ausente ainda não tem versão aceita. O resumo é o
-SHA-256 dos 98 bytes assinados do manifesto que levou a árvore à versão
-registrada. Outro manifesto com a mesma versão resulta em `ROLLBACK`. O mesmo
-manifesto com outra assinatura válida é aceito, como na tabela.
+O estado é íntegro e persistente (`I3`) e guarda:
+- `ultimo_tempo`: o maior timestamp `agora` já aceito em qualquer operação de
+  estado, impedindo retrocesso do relógio (`RELOGIO_REGRESSIVO`);
+- `tabela aceita`: a última tabela de revogação autenticada;
+- `versões`: lista ordenada por árvore, sem duplicatas, com registros fixos de
+  76 bytes contendo a maior versão aceita, o SHA-256 dos 106 bytes assinados do
+  manifesto (ou 101 bytes da publicação na linha de base) e o comprovante da
+  assinatura (32 bytes zero quando ausente).
 
-O comprovante do formato 2 inclui a assinatura ML-DSA na íntegra. Para cada
-árvore, R2 reaproveita a verificação da assinatura se esse comprovante estiver
-registrado para a chave e o conjunto da política atual. A autorização da árvore
-e a compatibilidade com o kernel são conferidas a cada módulo, assim como
-R5, R7, R3, R6 e R4. Um comprovante ausente, composto de zeros ou diferente
-exige uma verificação ML-DSA.
+**Defesa contra congelamento (TUF/Uptane):**
+1. **Expiração obrigatória:** tanto o manifesto complementar (`AMMF`) quanto a
+   tabela de revogação (`AMRV`) carregam `expira_em:u64`. Se `agora < ultimo_tempo`,
+   o verificador recusa com `RELOGIO_REGRESSIVO`. Se `agora > tabela.expira_em`,
+   recusa com `REVOGACAO_EXPIRADA`. Se `agora > manifesto.expira_em`, recusa com
+   `MANIFESTO_EXPIRADO`. Assim, um atacante que controle a distribuição (`A1`)
+   não consegue congelar indefinidamente o verificador em um manifesto antigo ou
+   em uma tabela de revogação desatualizada. Para renovar o prazo sem alterar
+   gerações mínimas, a autoridade de revogação publica uma nova versão da tabela
+   com `expira_em` estendido.
+   Se `expira_em - agora` passar da `validade máxima` da política, o verificador
+   recusa com `VALIDADE_EXCESSIVA` (manifesto e declaração em R3, tabela em
+   `iniciar` e `revogar`). Sem esse limite, quem tivesse a chave de revogação
+   (`A3`) assinaria uma tabela com `expira_em = 2^64 - 1` e, retendo as tabelas
+   novas, congelaria o verificador para sempre. Como a política é íntegra
+   (`I2`), o congelamento fica limitado à `validade máxima` mesmo sob `A3`.
+2. **Registro na instalação (`registrar`):** além do registro automático na
+   primeira aceitação de um módulo, o gerenciador de pacotes pode invocar
+   `registrar` ao instalar um pacote complementar novo. A operação aplica R2,
+   R3 e a verificação estrutural do manifesto em R4 e grava imediatamente no
+   estado a nova versão da árvore, o resumo, o comprovante e `ultimo_tempo`
+   (R8), fechando a janela entre a instalação do pacote e o primeiro `modprobe`.
 
-O verificador grava a versão e o comprovante juntos após aceitar o módulo.
-Um estado do formato 1 conserva as versões e os resumos. A primeira aceitação
-com um comprovante converte o estado para o formato 2 e escreve comprovantes
-zerados para os registros ainda sem essa verificação. A atualização é atômica
-e usa o mesmo estado lido para decidir a aceitação.
-O estado guarda a tabela cuja assinatura foi conferida no provisionamento ou
-na última atualização. O protótipo pressupõe que o diretório de estado e a
-política estão sob controle do responsável pelo sistema.
+**Reaproveitamento da verificação ML-DSA:** se o estado já contiver um
+`comprovante` não nulo idêntico ao calculado para a chave, conjunto e manifesto
+completos, R2 dispensa nova verificação ML-DSA, mas continua verificando
+autorização da árvore, unicidade da autoridade, `id_kernel` e todas as regras
+R3 a R7.
 
 ## Regras do verificador
 
-Na rota principal, aplicar R1 e devolver o resultado conforme R8. Na rota
-complementar, verificar os formatos e comprimentos antes de ler campos. Em
-seguida, aplicar R2, R5, R7, R3, R6 e R4 nessa ordem. A primeira falha determina
-o motivo. Na aceitação, persistir a atualização de R5 antes de devolver R8.
+As regras são numeradas na exata ordem em que são aplicadas:
+- **Rota principal:** `R1 → R8`.
+- **Rota complementar:** conferir formatos/comprimentos e aplicar `R2 → R3 → R4 → R5 → R6 → R7 → R8`.
+- **Registro antecipado (`registrar`):** conferir formatos e aplicar `R2 → R3 → R4 (manifesto) → R8`.
+- **Linha de base (`modulo-assinado`):** conferir formatos e aplicar `R2 → R3 → R5 (hash do módulo) → R6 → R7 → R8`.
+
+A primeira falha determina o motivo. Na aceitação, a atualização de estado é
+persistida atomicamente (R8) antes de devolver `OK`.
 
 | Regra | Verificação | Motivo da recusa |
 | --- | --- | --- |
-| R1 | Usar a raiz principal confiável e reproduzir a decisão do patch. O tamanho da prova é conferido antes do caminho. | `ENOPKG` ou `ENOKEY` |
-| R2 | Verificar ou reaproveitar a assinatura do manifesto com a chave da política e conferir a autorização da autoridade para a árvore e a compatibilidade com o kernel. Uma árvore com mais de uma autoridade na política é ambígua. | `AUTORIDADE_NAO_AUTORIZADA`, `ASSINATURA_INVALIDA` ou `KERNEL_INCOMPATIVEL` |
-| R3 | Recalcular a folha da árvore identificada no manifesto e exigir que o caminho termine na raiz assinada. | `ENOKEY` |
-| R4 | Exigir uma autorização para o par árvore e componente e que ela cubra todas as permissões pedidas. | `COMPONENTE_NAO_AUTORIZADO` ou `PERMISSAO_NEGADA` |
-| R5 | Recusar uma versão menor que a maior já aceita para a mesma árvore, ou igual com outros campos assinados. | `ROLLBACK` |
-| R6 | Exigir geração igual ou superior à mínima na tabela de revogação aceita. | `REVOGADO` |
-| R7 | Na árvore complementar, conferir profundidade, tamanho da prova e posição. | `FORMATO_INVALIDO`, `ENOPKG` ou `POSICAO_INVALIDA` |
-| R8 | Devolver decisão, raiz, autoridade reconhecida e motivo da recusa. | |
+| R1 | Na rota principal, usar a raiz confiável da imagem e reproduzir o patch v5 (tamanho da prova e caminho de Merkle). | `ENOPKG` ou `ENOKEY` |
+| R2 | Conferir ou reaproveitar (`comprovante`) a assinatura ML-DSA sob a chave única autorizada para a árvore na política e conferir `id_kernel` (`AMKI`). | `AUTORIDADE_NAO_AUTORIZADA`, `ASSINATURA_INVALIDA` ou `KERNEL_INCOMPATIVEL` |
+| R3 | Conferir monotonicidade do relógio (`agora >= ultimo_tempo`), frescor da tabela de revogação e do manifesto (`agora <= expira_em`), prazo do manifesto dentro da validade máxima da política (`expira_em - agora <= validade_maxima`) e monotonicidade de versão da árvore (recusar versão menor, ou igual com outro resumo assinado). | `RELOGIO_REGRESSIVO`, `REVOGACAO_EXPIRADA`, `MANIFESTO_EXPIRADO`, `VALIDADE_EXCESSIVA` ou `ROLLBACK` |
+| R4 | Na árvore complementar, conferir `folhas > 0`, `profundidade == max(1, ceil(log2(folhas)))`, tamanho da prova (`4 + 32 × profundidade`) e `posição < folhas`. | `FORMATO_INVALIDO`, `ENOPKG` ou `POSICAO_INVALIDA` |
+| R5 | Recalcular a folha complementar `0x03` vinculada à árvore, posição, componente, geração e bytes do módulo e exigir que o caminho feche na raiz assinada (na linha de base, conferir SHA-256 do módulo). | `ENOKEY` |
+| R6 | Exigir `geração >= mínima(componente)` na tabela de revogação aceita. Na operação `revogar`, exigir assinatura da chave de revogação, `agora >= ultimo_tempo`, `agora <= tabela.expira_em`, `tabela.expira_em - agora <= validade_maxima`, versão superior (ou mesma tabela) e nenhuma geração mínima reduzida. | `REVOGADO`, `REVOGACAO_REGRESSIVA`, `RELOGIO_REGRESSIVO`, `REVOGACAO_EXPIRADA`, `VALIDADE_EXCESSIVA`, `ROLLBACK` ou `ASSINATURA_INVALIDA` |
+| R7 | Extrair nome canônico, licença e livepatch do ELF do módulo; exigir que o nome do arquivo, reduzido como no kmod, seja o nome canônico do ELF; exigir autorização para `(árvore, componente)`, exigir o nome canônico na lista de nomes do componente e exigir cobertura da máscara de admissão pré-carga para o contexto e metadados ELF (incluindo proteção contra sombreamento da árvore principal). | `FORMATO_INVALIDO`, `COMPONENTE_NAO_AUTORIZADO`, `NOME_MODULO_NAO_AUTORIZADO` ou `PERMISSAO_NEGADA` |
+| R8 | Persistir atomicamente o estado atualizado (versão, resumo, comprovante e `ultimo_tempo`) sob trava antes de devolver decisão, raiz, autoridade reconhecida e motivo. | `ERRO_PERSISTENCIA` |
 
-`FORMATO_INVALIDO` cobre entradas que não correspondem à codificação. Falhas
-operacionais resultam em `ERRO_CRIPTOGRAFICO` ou `ERRO_PERSISTENCIA`. A rota
-principal recebe a raiz confiável e representa a autoridade de identificador
-zero. Na rota complementar, raiz e autoridade ficam ausentes até o manifesto
-passar por R2. O teste diferencial usa a mesma entrada, estado inicial e
-saída esperada para as duas implementações.
+`FORMATO_INVALIDO` cobre entradas que violam a codificação binária, bits
+reservados ou estrutura ELF obrigatória. Falhas operacionais do OpenSSL
+resultam em `ERRO_CRIPTOGRAFICO`. Na rota complementar e em `registrar`, raiz e
+autoridade ficam ausentes (`- -`) até o manifesto passar por R2.
 
-## Linha de base com assinatura por módulo
+## Linha de base com assinatura por módulo (`AMMS`)
 
-A comparação usa a mesma rota principal e a mesma política, kernel e tabela
-de revogação para os módulos complementares. A autoridade assina uma
-declaração por módulo, com ML-DSA e contexto vazio.
+Para comparação justa, a linha de base aplica as mesmas regras R2, R3, R6, R7 e
+R8 com a mesma política `AMPO`, o mesmo `id_kernel`, o mesmo relógio `agora`,
+o mesmo `contexto_carga` e a mesma tabela de revogação `AMRV`. A diferença é
+assinar uma declaração ML-DSA por módulo:
 
 ```text
-publicação = AMMS || 0x01 || pacote:u32 || autoridade:u32 || versão:u64 || kernel:32 || permissões:u64 || id da publicação:32
-declaração = publicação || componente:u32 || geração:u64 || SHA-256 do módulo:32 || assinatura ML-DSA
+publicação = AMMS || 0x01 || pacote:u32 || autoridade:u32 || versão:u64 ||
+             expira_em:u64 || kernel:32 || permissões:u64 || id da publicação:32
+declaração = publicação || componente:u32 || geração:u64 ||
+             SHA-256 do módulo:32 || assinatura ML-DSA
 ```
 
-Os 137 bytes anteriores à assinatura são assinados. O identificador de
-pacote corresponde ao identificador de árvore na política. Todos os módulos
-de uma publicação têm os mesmos 93 bytes iniciais. A autoridade usa um
-identificador de publicação distinto quando muda o conteúdo publicado e
-incrementa a versão do pacote a cada nova publicação. Cada assinatura
-individual atesta que aquele módulo pertence à publicação identificada. A
-autoridade é responsável pelo identificador e por essa associação.
+Os 101 bytes da publicação mais 44 bytes do módulo somam 145 bytes assinados.
+Todos os módulos de uma publicação compartilham os mesmos 101 bytes iniciais,
+cujo SHA-256 é registrado no estado (com comprovante zerado, pois a linha de
+base confere a assinatura ML-DSA de cada módulo individualmente).
 
-O verificador autentica cada declaração sob a autoridade da política e
-confere o kernel (R2). Aplica as regras de versão ao SHA-256 dos 93 bytes da
-publicação (R5), compara o SHA-256 do módulo com o campo assinado, e aplica
-revogação (R6) e permissões (R4). O estado guarda o resumo da publicação
-após a aceitação de um módulo. As duas rotas usam estados independentes no
-experimento. R8 devolve a autoridade reconhecida após R2 e deixa a raiz
-ausente na linha de base.
-
-O modelo de ameaças está em [`docs/modelo-de-ameacas.md`](../docs/modelo-de-ameacas.md). A ligação de cada regra com as violações que ela barra, e os testes que acusam a falta dela, está em [`docs/argumento-de-seguranca.md`](../docs/argumento-de-seguranca.md).
+O modelo de ameaças está em [`docs/modelo-de-ameacas.md`](../docs/modelo-de-ameacas.md).
+A formalização de segurança, lemas, jogos e cobertura de testes estão em
+[`docs/argumento-de-seguranca.md`](../docs/argumento-de-seguranca.md).

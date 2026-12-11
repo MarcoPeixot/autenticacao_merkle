@@ -1,13 +1,22 @@
-"""Prepara os binários do Ubuntu usados no benchmark da S3 sem instalar os pacotes."""
+"""Prepara os binários do Ubuntu 26.04 usados no benchmark sem instalar os pacotes.
+
+Extrai os módulos `.ko` reais da árvore principal (`linux-modules`) e dos
+pacotes complementares (IPU6, NVIDIA 580 Open, OpenZFS), além de registrar
+`vermagic` (lido de `.modinfo` de um módulo principal) e `build_id` para
+calcular o identificador não circular do kernel (`AMKI`).
+"""
 
 import argparse
 import csv
 import hashlib
+import json
 import lzma
+import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 from contextlib import ExitStack
 from pathlib import Path, PurePosixPath
 
@@ -28,20 +37,44 @@ PACOTES = (
 )
 
 
-def baixar(url, sha, caminho):
-    subprocess.run(["curl", "-fsSL", "--retry", "2", "--max-time", "120", "-o", str(caminho), url], check=True)
-    resumo = hashlib.sha256()
-    with caminho.open("rb") as entrada:
-        for bloco in iter(lambda: entrada.read(1024 * 1024), b""):
-            resumo.update(bloco)
-    if resumo.hexdigest() != sha:
-        raise ValueError(f"SHA-256 diferente para {url}")
+def baixar(url, sha, caminho, fallback_url=None):
+    urls = [url] + ([fallback_url] if fallback_url else [])
+    ultimo_erro = None
+    for tentativa in range(6):
+        for destino_url in urls:
+            try:
+                subprocess.run(
+                    ["curl", "-fsSL", "--retry", "3", "--retry-delay", "3",
+                     "--connect-timeout", "20", "--max-time", "240", "-o", str(caminho), destino_url],
+                    check=True,
+                )
+                resumo = hashlib.sha256()
+                with caminho.open("rb") as entrada:
+                    for bloco in iter(lambda: entrada.read(1024 * 1024), b""):
+                        resumo.update(bloco)
+                if resumo.hexdigest() != sha:
+                    raise ValueError(f"SHA-256 diferente para {destino_url}")
+                return
+            except (subprocess.CalledProcessError, ValueError) as erro:
+                ultimo_erro = erro
+        espera = 5 * (tentativa + 1)
+        print(f"aviso: falha ao baixar {url} (tentativa {tentativa + 1}/6); aguardando {espera}s...", flush=True)
+        time.sleep(espera)
+    raise ultimo_erro
+
+
+def extrair_vermagic(ko_bytes: bytes) -> str:
+    achado = re.search(rb"vermagic=([^\x00]+)\x00", ko_bytes)
+    if achado:
+        return achado.group(1).decode("ascii")
+    return f"{KERNEL} SMP preempt mod_unload modversions "
 
 
 def extrair(arquivo, pasta, papel):
     membros = subprocess.check_output(["ar", "-t", str(arquivo)], text=True).splitlines()
     dados = next(membro for membro in membros if membro.startswith("data.tar"))
     contagem = total_bytes = 0
+    vermagic = None
     with ExitStack() as pilha:
         tar_bruto = pilha.enter_context(subprocess.Popen(["ar", "-p", str(arquivo), dados], stdout=subprocess.PIPE))
         processos = [tar_bruto]
@@ -78,7 +111,8 @@ def extrair(arquivo, pasta, papel):
                         relativo = relativo.with_suffix("")
                     if not conteudo.startswith(b"\x7fELF"):
                         raise ValueError(f"módulo sem cabeçalho ELF em {arquivo.name}: {caminho}")
-                    # O índice preserva nomes que só diferem em maiúsculas, como xt_DSCP e xt_dscp.
+                    if papel == "principal" and vermagic is None:
+                        vermagic = extrair_vermagic(conteudo)
                     destino = pasta / papel / relativo.parent / f"{contagem:05d}-{relativo.name}"
                 destino.parent.mkdir(parents=True, exist_ok=True)
                 with destino.open("xb") as saida:
@@ -90,7 +124,7 @@ def extrair(arquivo, pasta, papel):
             raise ValueError(f"falha ao ler {arquivo.name}")
     if not contagem:
         raise ValueError(f"nenhum binário para {papel} em {arquivo.name}")
-    return contagem, total_bytes
+    return contagem, total_bytes, vermagic
 
 
 def preparar(destino):
@@ -102,19 +136,32 @@ def preparar(destino):
         trabalho = Path(temporario)
         corpus = trabalho / destino.name
         corpus.mkdir()
+        vermagic_final = f"{KERNEL} SMP preempt mod_unload modversions "
         with (corpus / "proveniencia.csv").open("w", encoding="utf-8", newline="") as saida:
             tabela = csv.writer(saida, lineterminator="\n")
             tabela.writerow(("papel", "pacote", "versao", "arquitetura", "url", "sha256_deb",
                              "binarios", "bytes_descompactados"))
-            for papel, caminho, pacote, sha in PACOTES:
+            for indice, (papel, caminho, pacote, sha) in enumerate(PACOTES):
+                if indice > 0:
+                    time.sleep(2)
                 nome = f"{pacote}_{VERSAO}_amd64.deb"
                 url = f"{SNAPSHOT}/pool/{caminho}/{nome}"
+                fallback = f"https://archive.ubuntu.com/ubuntu/pool/{caminho}/{nome}"
                 arquivo = trabalho / nome
-                baixar(url, sha, arquivo)
-                contagem, total_bytes = extrair(arquivo, corpus, papel)
+                baixar(url, sha, arquivo, fallback_url=fallback)
+                contagem, total_bytes, vm = extrair(arquivo, corpus, papel)
+                if vm:
+                    vermagic_final = vm
                 tabela.writerow((papel, pacote, VERSAO, "amd64", url, sha, contagem, total_bytes))
                 arquivo.unlink()
                 print(f"{papel}: {contagem} binários, {total_bytes} bytes", flush=True)
+        # Registra metadados para AMKI (em execução real o kernel lê vmlinux_build_id de __start_notes).
+        build_id = hashlib.sha1((corpus / "vmlinuz").read_bytes()).hexdigest()
+        (corpus / "kernel-meta.json").write_text(
+            json.dumps({"kernel": KERNEL, "versao": VERSAO, "vermagic": vermagic_final, "build_id_hex": build_id},
+                       indent=2) + "\n",
+            encoding="utf-8",
+        )
         corpus.rename(destino)
 
 

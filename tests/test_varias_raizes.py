@@ -22,14 +22,38 @@ class Matriz(unittest.TestCase):
     def test_cada_variante_deixa_passar_so_os_ataques_da_regra_que_falta(self):
         revogada_como_nova = "Geração revogada declarada como nova"
         esperado = {
-            "extensão mínima": ["Versão antiga", "Outro manifesto com a mesma versão", "Geração revogada",
-                                revogada_como_nova],
+            "extensão mínima": [
+                "Versão antiga",
+                "Outro manifesto com a mesma versão",
+                "Congelamento: manifesto expirado",
+                "Congelamento: tabela de revogação expirada",
+                "Retrocesso do relógio",
+                "Geração revogada",
+                revogada_como_nova,
+                "Autoridade NVIDIA publica módulo ext4",
+                "Módulo autorizado no arquivo ext4.ko",
+            ],
             "sem R2": ["Manifesto com assinatura forjada", "Kernel de outro sistema"],
-            "sem R3": ["Módulo alterado", "Prova de uma árvore com o manifesto de outra", revogada_como_nova],
-            "sem R4": ["Permissão acima da autorizada"],
-            "sem R5": ["Versão antiga", "Outro manifesto com a mesma versão"],
+            "sem R3": [
+                "Versão antiga",
+                "Outro manifesto com a mesma versão",
+                "Congelamento: manifesto expirado",
+                "Congelamento: tabela de revogação expirada",
+                "Retrocesso do relógio",
+            ],
+            "sem R4": [],
+            "sem R5": [
+                "Módulo alterado",
+                "Prova de uma árvore com o manifesto de outra",
+                revogada_como_nova,
+            ],
             "sem R6": ["Geração revogada"],
-            "sem R7": [],
+            "sem R7": [
+                "Permissão acima da autorizada",
+                "Carga em lockdown sem permissão",
+                "Autoridade NVIDIA publica módulo ext4",
+                "Módulo autorizado no arquivo ext4.ko",
+            ],
         }
         for variante, ataques in esperado.items():
             with self.subTest(variante=variante):
@@ -50,41 +74,47 @@ class Modelo(unittest.TestCase):
         self.assertEqual(vr.Decisao(vr.OK, raiz, 7).linha(), f"OK {raiz.hex()} 7")
         self.assertEqual(vr.Decisao(vr.OK, None, 7).linha(tem_raiz=False), "OK - 7")
 
-    def test_primeira_aceitacao_passa_o_estado_ao_formato_2(self):
+    def test_montar_estado_ames_v3_ordena_arvores_e_guarda_ultimo_tempo(self):
         tabela = b"T" * 20
-        antigo = vr.Registros(struct.pack(">IQ", 9, 1) + b"a" * 32, 1, vr.VERSAO_BYTES)
-        estado = vr.montar_estado(tabela, antigo, vr.Aceita(7, 2, b"b" * 32, b"c" * 32))
-        self.assertEqual(estado[:5], b"AMES\x02")
+        antigo = vr.Registros(struct.pack(">IQ", 9, 1) + b"a" * 32 + bytes(32), 1, vr.VERSAO_BYTES)
+        estado = vr.montar_estado(12345, tabela, antigo, vr.Aceita(7, 2, b"b" * 32, b"c" * 32))
+        self.assertEqual(estado[:5], b"AMES\x03")
+        self.assertEqual(struct.unpack_from(">QI", estado, 5), (12345, len(tabela)))
         registros = estado[vr.ESTADO_CABECALHO + len(tabela) + 4:]
-        self.assertEqual(len(registros), 2 * vr.VERSAO_COM_COMPROVANTE_BYTES)
-        # O registro antigo ganha um comprovante zerado e a árvore 7 entra antes da 9.
+        self.assertEqual(len(registros), 2 * vr.VERSAO_BYTES)
         self.assertEqual(registros[:76], struct.pack(">IQ", 7, 2) + b"b" * 32 + b"c" * 32)
         self.assertEqual(registros[76:], struct.pack(">IQ", 9, 1) + b"a" * 32 + bytes(32))
 
-    def test_linha_de_base_nao_muda_a_largura_do_estado(self):
-        tabela = b"T" * 20
-        vazio = vr.Registros()
-        estado = vr.montar_estado(tabela, vazio, vr.Aceita(9, 1, b"a" * 32, None))
-        self.assertEqual(estado[4], 1)
-        self.assertEqual(len(estado), vr.ESTADO_CABECALHO + len(tabela) + 4 + vr.VERSAO_BYTES)
+    def test_estado_de_formato_antigo_ou_desconhecido_e_recusado(self):
+        # Um estado válido, em que só o byte de formato muda: a recusa vem do formato, e não de outro campo.
+        tabela = struct.pack(">4sBQQI", b"AMRV", 1, 1, 10, 0) + bytes(2420)
+        valido = vr.montar_estado(5, tabela, vr.Registros(), None)
+        self.assertIsNotNone(vr.ler_estado(valido, 2420))
+        for versao in (1, 2, 4):
+            self.assertIsNone(vr.ler_estado(valido[:4] + bytes([versao]) + valido[5:], 2420))
 
-    def test_estado_de_formato_desconhecido_e_recusado(self):
-        self.assertIsNone(vr.ler_estado(b"AMES\x03" + bytes(8), 2420))
-
-    def test_politica_com_autoridades_fora_de_ordem_e_recusada(self):
+    def test_politica_ampo_v2_valida_ordem_e_nomes(self):
         chave = bytes(1312)
+        nomes = vr.codificar_lista_nomes(["nvidia"])
+        principais = vr.codificar_lista_nomes(["ext4"])
+
         def autoridade(numero):
-            return struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", numero, 42, 1)
-        cabecalho = b"AMPO\x01" + bytes([44]) + chave + struct.pack(">I", 2)
-        self.assertIsNotNone(vr.ler_politica(cabecalho + autoridade(1) + autoridade(2), 1, 1, 42))
+            return struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", numero, 42, 1) + nomes
+
+        cabecalho = b"AMPO\x02" + bytes([44]) + chave + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO) + principais + struct.pack(">I", 2)
+        pol = vr.ler_politica(cabecalho + autoridade(1) + autoridade(2), 1, 1, 42)
+        self.assertIsNotNone(pol)
+        self.assertEqual(pol.nomes_principais, frozenset({"ext4"}))
+        self.assertEqual(pol.nomes_autorizados, frozenset({"nvidia"}))
         self.assertIsNone(vr.ler_politica(cabecalho + autoridade(2) + autoridade(1), 1, 1, 42))
         self.assertIsNone(vr.ler_politica(cabecalho + autoridade(1) + autoridade(2) + b"x", 1, 1, 42))
 
     def test_duas_autoridades_na_mesma_arvore_deixam_a_arvore_ambigua(self):
         chave = bytes(1312)
-        politica = b"AMPO\x01" + bytes([44]) + chave + struct.pack(">I", 2)
+        nomes = vr.codificar_lista_nomes(["nvidia"])
+        politica = b"AMPO\x02" + bytes([44]) + chave + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO) + struct.pack(">I", 0) + struct.pack(">I", 2)
         for numero in (1, 2):
-            politica += struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", 7, 42, 1)
+            politica += struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", 7, 42, 1) + nomes
         self.assertTrue(vr.ler_politica(politica, 7, 1, 42).arvore_ambigua)
 
 
