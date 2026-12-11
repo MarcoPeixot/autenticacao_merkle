@@ -25,6 +25,7 @@ PASSOS = [
     ("ataques às variantes", ["-m", "tools.variantes_varias_raizes", "--gravar"]),
     ("conjuntos de teste", ["-m", "tools.conjuntos", "--gravar"]),
     ("tabelas do benchmark", ["-m", "tools.tabelas_benchmark", "--gravar"]),
+    ("levantamento do Ubuntu", ["-m", "tools.levantamento_ubuntu", "--gravar"]),
 ]
 
 

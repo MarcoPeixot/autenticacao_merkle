@@ -176,13 +176,13 @@ Pontos-chave que o orientador pediu para destacar no texto:
 ## 5. Experimentos, Figura 1 e medições definitivas em Linux `x86_64`
 
 1. **Ambiente unificado (mesmo hardware no artigo e no `README.md`):**
-   - **Máquina:** Intel Xeon Platinum 8573C (`x86_64`, Linux, Ubuntu 26.04.1 LTS, 4 vCPUs);
+   - **Máquina:** VM do GitHub Actions com AMD EPYC 9V45 (`x86_64`, Linux, Ubuntu 26.04.1 LTS, 4 vCPUs; execução 48799965969, commit `456e3a5`);
    - **Container de execução:** Debian GNU/Linux 13 (*trixie*), `x86_64`;
    - **Compilador e biblioteca criptográfica:** `gcc (Debian 14.2.0-19) 14.2.0`, `OpenSSL 3.5.10 1 Dec 2026`;
    - **Microbenchmark ML-DSA (`docs/ml-dsa.md`, 30 rodadas, mediana e Q1–Q3):**
-     - ML-DSA-44: gerar `103,8 (102,7–105,5) µs`, assinar `556,6 (537,1–579,6) µs`, verificar `112,3 (111,9–112,8) µs`;
-     - ML-DSA-65: gerar `185,2 (183,6–186,3) µs`, assinar `895,5 (865,7–964,7) µs`, verificar `172,6 (171,8–173,3) µs`;
-     - ML-DSA-87: gerar `256,4 (254,4–258,3) µs`, assinar `1.079,2 (1.027,0–1.104,8) µs`, verificar `270,6 (269,4–271,6) µs`.
+     - ML-DSA-44: gerar `71,5 (71,1–71,8) µs`, assinar `413,3 (392,0–433,4) µs`, verificar `80,4 (80,3–81,8) µs`;
+     - ML-DSA-65: gerar `128,9 (128,7–130,4) µs`, assinar `661,3 (645,1–699,7) µs`, verificar `123,1 (123,0–123,5) µs`;
+     - ML-DSA-87: gerar `177,1 (176,6–178,1) µs`, assinar `771,0 (732,2–801,8) µs`, verificar `191,7 (191,4–192,3) µs`.
 2. **Consistência numérica (adeus `0,9` vs. `0,94`):** todas as razões em
    [`docs/benchmark.md`](benchmark.md) usam agora **2 casas decimais** tanto
    nas tabelas quanto no texto.
@@ -191,14 +191,14 @@ Pontos-chave que o orientador pediu para destacar no texto:
    rodadas — levar o formato `mediana (Q1–Q3)` diretamente para as tabelas do
    artigo.
 4. **Ponto de equilíbrio explícito (spec v2, Debian 13 `x86_64`, 16 pacotes):**
-   - **$n = 1$ módulo por pacote:** empate em bytes (`1,00×`, `2.562` vs. `2.565 B` em ML-DSA-44) e leve vantagem da assinatura direta no tempo (`0,98×`: `1,99 (1,98–1,99)` vs. `1,94 (1,93–1,94) ms`), pois a rota por pacote também executa a prova de 1 nível e o comprovante no estado;
-   - **$n = 2$ módulos por pacote (ponto de equilíbrio):** a rota por pacote já economiza quase metade dos bytes (`1,97×`) e do tempo (`1,86×`: `2,08 (2,07–2,11)` vs. `3,87 (3,86–3,88) ms` em ML-DSA-44; `1,91×` em ML-DSA-87);
-   - **$n = 10$ módulos por pacote:** atinge `6,67×` em bytes e `6,00×` em tempo em ML-DSA-44 (`3,29 (3,28–3,33)` vs. `19,72 (19,67–19,81) ms`) e `7,88×` / `7,30×` em ML-DSA-87 (`6,21 (6,20–6,24)` vs. `45,31 (45,21–45,40) ms`).
-   - **Endereços nos nós internos (`0x04`):** razão mediana exatamente `1,00` (`0,96–1,01` por pacote, `0,95–1,02` por módulo nas 60 configurações).
+   - **$n = 1$ módulo por pacote:** empate em bytes (`1,00×`, `2.562` vs. `2.565 B` em ML-DSA-44) e leve vantagem da assinatura direta no tempo (`0,98×`: `1,42 (1,41–1,42)` vs. `1,38 (1,38–1,39) ms`), pois a rota por pacote também executa a prova de 1 nível e o comprovante no estado;
+   - **$n = 2$ módulos por pacote (ponto de equilíbrio):** a rota por pacote já economiza quase metade dos bytes (`1,97×`) e do tempo (`1,84×`: `1,51 (1,50–1,51)` vs. `2,77 (2,77–2,79) ms` em ML-DSA-44; `1,85×` em ML-DSA-87);
+   - **$n = 10$ módulos por pacote:** atinge `6,67×` em bytes e `6,42×` em tempo em ML-DSA-44 (`2,18 (2,17–2,19)` vs. `13,99 (13,98–14,01) ms`) e `7,88×` / `7,60×` em ML-DSA-87 (`4,28 (4,26–4,36)` vs. `32,53 (32,33–32,81) ms`).
+   - **Endereços nos nós internos (`0x04`):** razão mediana exatamente `1,00` (`0,93–1,06` por pacote, `0,91–1,06` por módulo nas 60 configurações).
    - **Pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, spec v2 em `x86_64`, ML-DSA-44, 6.901 `nomes_principais` em `AMPO` v2):**
-     - **IPU6** (`14` módulos, `0,81 MB`): `4.374` vs. `35.910 B` (`8,21×`), `3,98 (3,97–3,99)` vs. `5,50 (5,48–5,52) ms` (`1,38×`; inclui a leitura da lista de 6.901 nomes principais em `AMPO` v2 nas duas rotas);
-     - **NVIDIA + ZFS** (`5+2` módulos, `36,45 MB`): `5.624` vs. `17.955 B` (`3,19×`), `26,60 (26,55–26,71)` vs. `27,21 (27,13–27,28) ms` (`1,02×`);
-     - **IPU6 + NVIDIA + ZFS** (`14+5+2` módulos, `37,26 MB`): `9.998` vs. `53.865 B` (`5,39×`), `30,55 (30,45–30,60)` vs. `32,66 (32,59–32,80) ms` (`1,07×`).
+     - **IPU6** (`14` módulos, `0,81 MB`): `4.374` vs. `35.910 B` (`8,21×`), `1,76 (1,71–1,80)` vs. `2,84 (2,75–2,91) ms` (`1,62×`; inclui a leitura da lista de 6.901 nomes principais em `AMPO` v2 nas duas rotas);
+     - **NVIDIA + ZFS** (`5+2` módulos, `36,45 MB`): `5.624` vs. `17.955 B` (`3,19×`), `17,69 (17,61–18,38)` vs. `17,98 (17,87–18,27) ms` (`1,02×`);
+     - **IPU6 + NVIDIA + ZFS** (`14+5+2` módulos, `37,26 MB`): `9.998` vs. `53.865 B` (`5,39×`), `19,01 (18,93–19,15)` vs. `20,47 (20,40–20,73) ms` (`1,08×`).
 5. **Figura 1 (artigo):** o `artigo.tex` já desenha a figura com `pgfplots`
    (`groupplot` 2×1). Falta trocar as coordenadas pelos números `x86_64` de
    [`docs/benchmark.md`](benchmark.md) e usar `xmode=log, log basis x=2` no
@@ -215,10 +215,10 @@ Pontos-chave que o orientador pediu para destacar no texto:
    % painel direito: tempo (ms) de pacotes de 10 módulos
    \nextgroupplot[xlabel={pacotes de 10 módulos}, ylabel={tempo (ms)}, xtick={1,2,4,8,16},
      xmode=log, log basis x=2, log ticks with fixed point]
-   \addplot[plasmaA, mark=*] coordinates {(1,0.20) (2,0.38) (4,0.74) (8,1.53) (16,3.29)};
-   \addplot[plasmaB, mark=*] coordinates {(1,1.23) (2,2.45) (4,4.84) (8,9.76) (16,19.72)};
-   \addplot[plasmaA, mark=*, dashed] coordinates {(1,0.39) (2,0.74) (4,1.48) (8,2.99) (16,6.21)};
-   \addplot[plasmaB, mark=*, dashed] coordinates {(1,2.84) (2,5.62) (4,11.24) (8,22.52) (16,45.31)};
+   \addplot[plasmaA, mark=*] coordinates {(1,0.13) (2,0.25) (4,0.51) (8,1.04) (16,2.18)};
+   \addplot[plasmaB, mark=*] coordinates {(1,0.93) (2,1.72) (4,3.48) (8,6.95) (16,13.99)};
+   \addplot[plasmaA, mark=*, dashed] coordinates {(1,0.27) (2,0.52) (4,1.03) (8,2.07) (16,4.28)};
+   \addplot[plasmaB, mark=*, dashed] coordinates {(1,2.16) (2,4.01) (4,8.06) (8,16.01) (16,32.53)};
    ```
 
 ---
@@ -285,7 +285,7 @@ falta levar ao `artigo.tex`.
 | Explicar mutação sobrevivente (`zero folhas`) e regra sem ataque (`R4`) | `docs/argumento-de-seguranca.md`, `docs/mutacoes-do-verificador.md`, `docs/variantes-varias-raizes.md` | Concluído | No artigo, a fazer |
 | Separar desenho S2 (divisão igual) do desenho atual + README sem diário | `historico/s2/`, `tools/benchmark.py`, `docs/benchmark.md`, `README.md` | Concluído | No artigo, a fazer (descrever só o desenho atual) |
 | Consistência de arredondamento (`0,9` vs. `0,94`), dispersão nas tabelas e remoção de SVGs | `tools/tabelas_benchmark.py`, `docs/benchmark.md`, `bench/dados/*.csv` | Concluído | No artigo, a fazer (tabelas com 2 casas e Q1–Q3; Figura 1 em `pgfplots`, seção 5) |
-| Repetir medições em hardware Linux `x86_64` | `bench/dados/*.csv`, `docs/benchmark.md`, `docs/ml-dsa.md`, `docs/comparacao-com-patch.md`, `docs/mutacoes-do-verificador.md` (Intel Xeon Platinum 8573C, Debian 13 `x86_64`) | Concluído | No artigo, a fazer (o `artigo.tex` ainda traz os números antigos) |
+| Repetir medições em hardware Linux `x86_64` | `bench/dados/*.csv`, `docs/benchmark.md`, `docs/ml-dsa.md`, `docs/comparacao-com-patch.md`, `docs/mutacoes-do-verificador.md` (AMD EPYC 9V45, Debian 13 `x86_64`) | Concluído | No artigo, a fazer (o `artigo.tex` ainda traz os números antigos) |
 | Substituir Seção 7 por Limitações e Conclusão no artigo | Seção 6 deste guia | Texto pronto neste guia | No artigo, a fazer |
 | Qualquer entrada `livepatch=` exige `ADM_LIVEPATCH` | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
 | `.modinfo` sem `\0` final recusada com `FORMATO_INVALIDO` | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
