@@ -56,7 +56,9 @@ verifier/build/verificar revogar politica.bin estado.bin revogacao-nova.bin "$ag
   momento da instalação do pacote.
 - `complementar`: aplica R2 → R3 → R4 → R5 → R6 → R7 → R8, incluindo parsing
   ELF do `.ko`, vínculo do nome canônico à lista do componente e gates de
-  admissão pré-carga.
+  admissão pré-carga. O caminho do módulo conta: o nome do arquivo, reduzido
+  como no kmod (até o primeiro `.`, com `-` trocado por `_`), tem de ser o nome
+  do ELF, porque é por ele que o depmod escolhe o módulo.
 - `revogar`: valida assinatura, relógio monotônico, frescor (`agora <= expira_em`),
   versão crescente e gerações mínimas não decrescentes.
 

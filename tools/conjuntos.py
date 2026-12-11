@@ -43,6 +43,7 @@ from ref.varias_raizes import (
     MANIFESTO_BYTES,
     VERSAO_BYTES,
     calcular_id_kernel,
+    VALIDADE_MAXIMA_PADRAO,
     codificar_lista_nomes,
 )
 from tools.medir_ml_dsa import FIPS_204
@@ -237,7 +238,7 @@ def politica(
     nomes_principais: Sequence[str] = (),
 ) -> bytes:
     """AMPO v2: nomes principais + autoridade -> (chave pública, [(árvore, componente, permissões, nomes)])."""
-    out = bytearray(b"AMPO" + bytes([2, conjunto]) + chave_revogacao)
+    out = bytearray(b"AMPO" + bytes([2, conjunto]) + chave_revogacao + struct.pack(">Q", VALIDADE_MAXIMA_PADRAO))
     out += codificar_lista_nomes(nomes_principais)
     out += struct.pack(">I", len(autoridades))
     for autoridade in sorted(autoridades):

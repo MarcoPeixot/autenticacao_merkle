@@ -25,12 +25,12 @@ caminho recalculado não chega à raiz. A checagem de tamanho vem primeiro.
 
 ## `varias-raizes.json`
 
-Quatro cenários do verificador de várias raízes (spec v2), com 126 passos e 18
+Quatro cenários do verificador de várias raízes (spec v2), com 176 passos e 19
 motivos distintos. Cada passo é uma chamada ao verificador sobre o estado
 deixado pelo passo anterior, nos formatos da [especificação](../spec/README.md).
 O cenário completo roda com ML-DSA-44, nas duas compilações (manifesto de
-formato 1 e 2), e cobre todos os 18 motivos que não dependem do sistema de
-arquivos e os 5 comandos (`iniciar`, `revogar`, `registrar`, `complementar` e
+formato 1 e 2), e cobre todos os motivos exceto `ERRO_CRIPTOGRAFICO` e
+`ERRO_PERSISTENCIA`, e os 5 comandos (`iniciar`, `revogar`, `registrar`, `complementar` e
 `modulo-assinado`). Os cenários curtos cobrem ML-DSA-65 e ML-DSA-87.
 
 | Campo | O que é |
@@ -42,6 +42,7 @@ arquivos e os 5 comandos (`iniciar`, `revogar`, `registrar`, `complementar` e
 | `passos[].comando` | `iniciar`, `revogar`, `registrar`, `complementar` ou `modulo-assinado`, como na linha de comando do verificador |
 | `passos[].politica`, `tabela`, `manifesto`, `declaracao`, `modulo`, `prova` | Identificadores em `blobs` |
 | `passos[].kernel`, `componente`, `geracao`, `agora`, `contexto` | Argumentos diretos da linha de comando (`id_kernel` `AMKI`, timestamp UTC e máscara de contexto) |
+| `passos[].arquivo` | Nome com que o módulo é gravado em disco (`complementar` e `modulo-assinado`). O verificador exige que, reduzido como no kmod, ele seja o nome do ELF |
 | `passos[].esperado` | A linha que o verificador imprime: `MOTIVO raiz autoridade` |
 | `passos[].estado` | SHA-256 do arquivo de estado (`AMES` v3) depois do passo (`null` se ainda não existe) |
 | `passos[].ml_dsa` | Quantas assinaturas ML-DSA o passo confere. É 0 quando o comprovante gravado por `registrar` ou pela primeira aceitação já cobre o manifesto |

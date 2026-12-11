@@ -259,7 +259,86 @@ MUTACOES: Sequence[Mutacao] = (
     )),
     Mutacao(("R7",), "V2", "requisitos de admissão da carga não conferidos", (
         ("verifier/mrauth.c",
-         "    if ((exigidas & ~permissoes) != 0 || (exigidas & ~politica->permissoes_autorizadas) != 0)",
+         "    if ((exigidas & ~permissoes) != 0)\n        return MERKLE_PERMISSAO_NEGADA;",
+         "    if (0)\n        return MERKLE_PERMISSAO_NEGADA;"),
+    )),
+    # Revisão do PR #8: checagens novas e checagens que não tinham teste.
+    Mutacao(("R7",), "V2", "carga normal não exige ADM_CARGA_NORMAL", (
+        ("verifier/mrauth.c", ": ADM_CARGA_NORMAL;", ": 0;"),
+    )),
+    Mutacao(("R7",), "V2", "livepatch= só conta com valor Y", (
+        ("verifier/elf.c", "            eh_livepatch = true;", "            eh_livepatch = len == 11 && entrada[10] == 'Y';"),
+    )),
+    Mutacao(("R7",), "V2", ".modinfo sem \\0 final aceita", (
+        ("verifier/elf.c", " || modinfo.tamanho == 0 || modinfo.dados[modinfo.tamanho - 1] != '\\0')", ")"),
+    )),
+    Mutacao(("R7",), "V2", ".modinfo duplicada aceita", (
+        ("verifier/elf.c", "            if (tem_modinfo || type == SHT_NOBITS", "            if (type == SHT_NOBITS"),
+    )),
+    Mutacao(("R7",), "V2", "módulo sem license= não é tratado como proprietário", (
+        ("verifier/elf.c", "    saida->proprietario = (!tem_licenca) || licenca_nao_gpl;",
+         "    saida->proprietario = licenca_nao_gpl;"),
+    )),
+    Mutacao(("R7",), "V2", "nome só em .gnu.linkonce.this_module recusado", (
+        ("verifier/elf.c", "    } else if (tem_nome_this) {", "    } else if (0) {"),
+    )),
+    Mutacao(("R7",), "V2", "nome do arquivo não conferido com o nome do ELF", (
+        ("verifier/mrauth.c",
+         "    if (!nome_do_arquivo(nome_arquivo, arquivo, &tamanho_arquivo) || tamanho_arquivo != elf.tamanho_nome ||\n"
+         "        memcmp(arquivo, elf.nome, tamanho_arquivo) != 0)",
+         "    if (0)"),
+    )),
+    Mutacao(("R7",), "V2", "bits reservados aceitos na autorização da política", (
+        ("verifier/formatos.c",
+         "            (arvore == arvore_anterior && atual <= componente_anterior) ||\n"
+         "            (permissoes & ~(uint64_t)ADM_MASCARA_CONHECIDA) != 0)",
+         "            (arvore == arvore_anterior && atual <= componente_anterior))"),
+    )),
+    Mutacao(("R7",), "V2", "lista de nomes da política fora de ordem aceita", (
+        ("verifier/formatos.c",
+         "        if (anterior != NULL && comparar_bytes(anterior, tam_anterior, nome, tam) >= 0)\n            return false;",
+         "        if (0)\n            return false;"),
+    )),
+    Mutacao(("R3",), "V3", "validade máxima zero aceita na política", (
+        ("verifier/formatos.c", "    if (saida->validade_maxima == 0)\n        return false;",
+         "    if (0)\n        return false;"),
+    )),
+    Mutacao(("R3",), "V3", "validade do manifesto além da máxima aceita", (
+        ("verifier/mrauth.c", "    if (expira_em - agora > validade_maxima)\n        return MERKLE_VALIDADE_EXCESSIVA;",
+         "    if (0)\n        return MERKLE_VALIDADE_EXCESSIVA;"),
+    )),
+    Mutacao(("R6",), "V3", "validade da tabela inicial além da máxima aceita", (
+        ("verifier/mrauth.c", "    if (revogacao.expira_em - agora > politica.validade_maxima)", "    if (0)"),
+    )),
+    Mutacao(("R6",), "V3", "validade da tabela nova além da máxima aceita", (
+        ("verifier/mrauth.c", "    if (nova.expira_em - agora > politica.validade_maxima)", "    if (0)"),
+    )),
+    Mutacao(("R3",), "V3", "manifesto recusado no instante exato da expiração", (
+        ("verifier/mrauth.c", "    if (agora > expira_em)\n        return MERKLE_MANIFESTO_EXPIRADO;",
+         "    if (agora >= expira_em)\n        return MERKLE_MANIFESTO_EXPIRADO;"),
+    )),
+    Mutacao(("R3",), "V3", "tabela do estado recusada no instante exato da expiração", (
+        ("verifier/mrauth.c", "    if (agora > estado->revogacao.expira_em)", "    if (agora >= estado->revogacao.expira_em)"),
+    )),
+    Mutacao(("R6",), "V3", "tabela nova recusada no instante exato da expiração", (
+        ("verifier/mrauth.c", "    if (agora > nova.expira_em)", "    if (agora >= nova.expira_em)"),
+    )),
+    Mutacao(("R3", "R8"), "V3", "relógio não avança quando o comprovante é reaproveitado", (
+        ("verifier/mrauth.c", "    bool atualizar_estado = !conferida || entrada->agora > estado.ultimo_tempo;",
+         "    bool atualizar_estado = !conferida;"),
+    )),
+    Mutacao(("R3", "R8"), "V3", "relógio não avança no registrar com comprovante", (
+        ("verifier/mrauth.c", "    bool atualizar_estado = !conferida || agora > estado.ultimo_tempo;",
+         "    bool atualizar_estado = !conferida;"),
+    )),
+    Mutacao(("R3", "R8"), "V3", "relógio não avança na linha de base com a mesma versão", (
+        ("verifier/mrauth.c", " || declaracao.versao > ler_u64(aceito + 4) || agora > estado.ultimo_tempo;",
+         " || declaracao.versao > ler_u64(aceito + 4);"),
+    )),
+    Mutacao(("R4",), "V1", "registrar aceita árvore vazia ou profundidade errada", (
+        ("verifier/mrauth.c",
+         "    if (decisao.motivo == MERKLE_OK &&\n"
+         "        (manifesto.numero_folhas == 0 || manifesto.raiz.niveis != profundidade(manifesto.numero_folhas)))",
          "    if (0)"),
     )),
 )

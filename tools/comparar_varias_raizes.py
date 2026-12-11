@@ -44,7 +44,8 @@ def argumentos(passo: Dict, blobs: Dict[str, str], pasta: Path) -> List[str]:
         if campo == "@estado":
             saida.append(str(pasta / "estado"))
         elif campo in ARQUIVOS:
-            caminho = pasta / campo
+            # O módulo vai com o nome de arquivo do vetor: o verificador confere esse nome.
+            caminho = pasta / (passo["arquivo"] if campo == "modulo" else campo)
             caminho.write_bytes(bytes.fromhex(blobs[passo[campo]]))
             saida.append(str(caminho))
         else:

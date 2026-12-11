@@ -27,6 +27,7 @@ static const char *const motivos[] = {
     [MERKLE_RELOGIO_REGRESSIVO] = "RELOGIO_REGRESSIVO",
     [MERKLE_REVOGACAO_EXPIRADA] = "REVOGACAO_EXPIRADA",
     [MERKLE_MANIFESTO_EXPIRADO] = "MANIFESTO_EXPIRADO",
+    [MERKLE_VALIDADE_EXCESSIVA] = "VALIDADE_EXCESSIVA",
     [MERKLE_COMPONENTE_NAO_AUTORIZADO] = "COMPONENTE_NAO_AUTORIZADO",
     [MERKLE_NOME_MODULO_NAO_AUTORIZADO] = "NOME_MODULO_NAO_AUTORIZADO",
     [MERKLE_PERMISSAO_NEGADA] = "PERMISSAO_NEGADA",
@@ -191,12 +192,13 @@ static int verificar_com_arquivos(char **argv, bool com_prova)
                 .manifesto = bytes_de(&objeto), .modulo = bytes_de(&modulo), .prova = bytes_de(&prova),
                 .componente = (uint32_t)componente, .geracao = geracao,
                 .agora = agora, .contexto_carga = (uint8_t)contexto,
+                .nome_arquivo = { (const unsigned char *)argv[com_prova ? 8 : 6], strlen(argv[com_prova ? 8 : 6]) },
             };
             decisao = com_prova
                 ? verificar_complementar(bytes_de(&politica), bytes_de(&estado), &entrada, &novo)
                 : verificar_modulo_assinado(bytes_de(&politica), bytes_de(&estado), entrada.kernel,
-                                            bytes_de(&objeto), bytes_de(&modulo), agora,
-                                            (uint8_t)contexto, &novo);
+                                            bytes_de(&objeto), bytes_de(&modulo), entrada.nome_arquivo,
+                                            agora, (uint8_t)contexto, &novo);
             if (novo.dados && !gravar_estado(argv[3], &novo))
                 decisao.motivo = MERKLE_ERRO_PERSISTENCIA;
         }

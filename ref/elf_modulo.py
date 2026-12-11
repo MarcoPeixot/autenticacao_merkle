@@ -58,6 +58,17 @@ def canonicalizar_nome_bytes(dados: bytes) -> Optional[str]:
     return convertido.decode("ascii")
 
 
+def nome_do_arquivo(caminho: bytes) -> Optional[str]:
+    """Como path_to_modname no kmod: nome-base até o primeiro '.', com '-' trocado por '_'."""
+    return canonicalizar_nome_bytes(caminho.rsplit(b"/", 1)[-1].split(b".", 1)[0])
+
+
+def arquivo_do_modulo(modulo: bytes) -> str:
+    """Nome do arquivo como no disco: o nome do ELF com .ko (ou um nome qualquer, se o ELF não tiver nome)."""
+    elf = ler_metadados_elf(modulo)
+    return (elf.nome if elf else "modulo") + ".ko"
+
+
 def canonicalizar_nome(texto: str) -> str:
     resultado = canonicalizar_nome_bytes(texto.encode("ascii"))
     if resultado is None:
@@ -137,7 +148,8 @@ def ler_metadados_elf(modulo: bytes) -> Optional[MetadadosELF]:
             if this_module is None:
                 return None
 
-    if modinfo is None:
+    # O kernel lê os valores com strcmp, que passaria do fim de uma .modinfo sem \0 final.
+    if not modinfo or modinfo[-1] != 0:
         return None
 
     nome_modinfo: Optional[str] = None
@@ -167,8 +179,8 @@ def ler_metadados_elf(modulo: bytes) -> Optional[MetadadosELF]:
             if entrada[8:] not in LICENCAS_GPL:
                 licenca_nao_gpl = True
         elif entrada.startswith(b"livepatch="):
-            if entrada[10:] in (b"Y", b"y", b"1"):
-                eh_livepatch = True
+            # Como check_modinfo_livepatch no kernel: basta a entrada existir, qualquer que seja o valor.
+            eh_livepatch = True
 
     nome_this: Optional[str] = None
     if this_module is not None:
@@ -206,6 +218,8 @@ def montar_modulo_elf(
     incluir_this_module: bool = True,
     elf32: bool = False,
     big_endian: bool = False,
+    sem_nul_final: bool = False,
+    duplicar_modinfo: bool = False,
 ) -> bytes:
     """Monta um objeto ELF relocável (`.ko`) mínimo e determinístico."""
     endian = ">" if big_endian else "<"
@@ -223,6 +237,8 @@ def montar_modulo_elf(
     for extra in extra_modinfo:
         modinfo_entradas.append(extra.encode("ascii"))
     modinfo_bytes = b"\x00".join(modinfo_entradas) + (b"\x00" if modinfo_entradas else b"")
+    if sem_nul_final:
+        modinfo_bytes = modinfo_bytes[:-1]
 
     this_nome = nome_this_module if nome_this_module is not None else (nome or "")
     deslocamento = 24 if elf64 else 12
@@ -233,6 +249,8 @@ def montar_modulo_elf(
     secoes = []  # (nome_secao, sh_type, dados)
     if not sem_modinfo:
         secoes.append((b".modinfo", SHT_PROGBITS, modinfo_bytes))
+        if duplicar_modinfo:
+            secoes.append((b".modinfo", SHT_PROGBITS, b"license=Proprietary\x00"))
     if incluir_this_module:
         secoes.append((b".gnu.linkonce.this_module", SHT_PROGBITS, this_bytes))
     if payload:

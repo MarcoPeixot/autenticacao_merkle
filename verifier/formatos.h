@@ -70,6 +70,7 @@ struct politica_mrauth {
     const struct conjunto_ml_dsa *conjunto;
     const unsigned char *chave_revogacao;
     const unsigned char *chave_autoridade;
+    uint64_t validade_maxima;
     struct lista_nomes nomes_principais;
     struct lista_nomes nomes_autorizados;
     uint64_t permissoes_autorizadas;

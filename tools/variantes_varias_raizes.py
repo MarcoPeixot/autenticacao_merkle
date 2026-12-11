@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 
 from ref import varias_raizes as vr
-from ref.elf_modulo import montar_modulo_elf
+from ref.elf_modulo import arquivo_do_modulo, montar_modulo_elf
 from ref.merkle import MerkleTree
 from tools.conjuntos import ArvoreComEnderecos, folha_complementar
 
@@ -76,7 +76,7 @@ class Brinquedo:
 
 def politica(b: Brinquedo, arvores: Dict[int, Tuple[int, ...]],
              permissoes: int = vr.ADM_CARGA_NORMAL | vr.ADM_CARGA_LOCKDOWN, nomes_7=NOMES_NVIDIA) -> bytes:
-    saida = bytearray(b"AMPO" + bytes([2, CONJUNTO]) + b.publica("revogacao"))
+    saida = bytearray(b"AMPO" + bytes([2, CONJUNTO]) + b.publica("revogacao") + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO))
     saida += vr.codificar_lista_nomes(NOMES_PRINCIPAIS)
     saida += struct.pack(">I", len(arvores))
     for autoridade in sorted(arvores):
@@ -128,13 +128,14 @@ class Cenario:
 
     def verificar(self, man: bytes, pos: int, *, geracao: int = 2, prova: bytes = b"", modulo: bytes = b"",
                   kernel: bytes = KERNEL, agora: int = AGORA, contexto: int = 0,
-                  politica_custom: bytes = b"", gravar: bool = True) -> vr.Decisao:
+                  politica_custom: bytes = b"", gravar: bool = True, arquivo: bytes = b"") -> vr.Decisao:
         prova = prova or self.a7[geracao].proof(pos)
+        modulo = modulo or MODULOS_7[pos]
         decisao = vr.verificar_complementar(
             politica_custom or self.politica, self.estado, kernel, man, COMPONENTE, geracao,
-            modulo or MODULOS_7[pos], prova, agora, contexto,
+            modulo, prova, agora, contexto,
             valida=self.b.valida, enderecos=self.enderecos, sem=self.sem, folha=self.folha,
-            sem_nome_elf=self.sem_nome_elf,
+            sem_nome_elf=self.sem_nome_elf, arquivo=arquivo or arquivo_do_modulo(modulo).encode(),
         )
         if gravar and decisao.estado_novo:
             self.estado = decisao.estado_novo
@@ -215,6 +216,11 @@ def ext4_na_nvidia(c: Cenario) -> str:
 
 
 # (ataque, violação, regra que deveria barrar na numeração atual, função)
+def ext4_pelo_arquivo(c: Cenario) -> str:
+    # Módulo com nome interno autorizado no arquivo ext4.ko: o depmod o escolheria no lugar do ext4.
+    return c.verificar(c.manifesto_7(3), 0, arquivo=b"updates/ext4.ko").motivo
+
+
 ATAQUES: List[Tuple[str, str, str, Callable[[Cenario], str]]] = [
     ("Manifesto com assinatura forjada", "V1", "R2", forjada),
     ("Kernel de outro sistema", "V1", "R2", kernel),
@@ -232,6 +238,7 @@ ATAQUES: List[Tuple[str, str, str, Callable[[Cenario], str]]] = [
     ("Permissão acima da autorizada", "V2", "R7", permissao),
     ("Carga em lockdown sem permissão", "V2", "R7", lockdown_sem_permissao),
     ("Autoridade NVIDIA publica módulo ext4", "V2", "R7", ext4_na_nvidia),
+    ("Módulo autorizado no arquivo ext4.ko", "V2", "R7", ext4_pelo_arquivo),
 ]
 
 
@@ -280,7 +287,8 @@ def documento(resultado: Dict[Tuple[str, str], str]) -> str:
         f"- A versão completa recusa todos os {len(ATAQUES)} ataques.\n"
         f"- A extensão mínima deixa passar {len(aceitos(resultado, 'extensão mínima'))} ataques: as duas "
         "voltas de versão, os três ataques temporais/congelamento, as duas formas de geração revogada e "
-        "o sombreamento de `ext4` publicado pela autoridade da NVIDIA.\n"
+        "as duas formas de sombrear o `ext4`: um módulo chamado `ext4` publicado pela autoridade da NVIDIA "
+        "e um módulo com nome interno autorizado gravado como `ext4.ko`, que o depmod escolheria pelo nome do arquivo.\n"
         "- A R5 é a única que barra o módulo alterado, a prova de outra árvore e a geração declarada "
         "falsa (sem ela a geração deixa de estar comprometida na folha e R6 compara um valor escolhido pelo atacante).\n"
         "- **Sem a R4 nenhum ataque passa:** a posição fora da faixa cai na R5 com `ENOKEY`, porque a "

@@ -4,8 +4,9 @@ Especificação do protocolo e dos formatos binários do verificador. A raiz
 principal segue o patch v5 de Weißschuh. As árvores complementares usam um
 manifesto assinado com ML-DSA por versão de pacote, vinculam o identificador da
 árvore à folha, exigem vínculo criptográfico e estrutural entre componente e
-nome ELF do módulo, aplicam bits de admissão pré-carga e barram rollback e
-congelamento com expiração temporal e relógio monotônico.
+nome ELF do módulo e ao nome do arquivo, aplicam bits de admissão pré-carga e
+barram rollback e congelamento com expiração temporal limitada pela política e
+relógio monotônico.
 
 ## Convenções
 
@@ -80,7 +81,10 @@ Para vincular o componente ao módulo real que o kernel carregará — impedindo
 por exemplo, que a autoridade da NVIDIA publique um módulo chamado `ext4` em
 sua própria árvore —, todo módulo verificado na rota complementar ou na linha
 de base deve ser um objeto ELF válido (ELF32 ou ELF64, little-endian ou
-big-endian) contendo exatamente uma seção `.modinfo`.
+big-endian) contendo exatamente uma seção `.modinfo`, não vazia e terminada
+por `\0`. O kernel lê os valores de `.modinfo` com `strcmp`, que passaria do
+fim de uma seção sem `\0` final; recusar esse caso garante que o verificador e
+o kernel leiam as mesmas entradas.
 
 1. **Extração e canonicalização do nome:** o verificador percorre todas as
    entradas `chave=valor` terminadas por `\0` em `.modinfo`. Aceita no máximo
@@ -97,8 +101,18 @@ big-endian) contendo exatamente uma seção `.modinfo`.
    (`"GPL"`, `"GPL v2"`, `"GPL and additional rights"`, `"Dual BSD/GPL"`,
    `"Dual MIT/GPL"`, `"Dual MPL/GPL"`), o módulo exige o bit
    `ADM_MODULO_PROPRIETARIO`.
-3. **Livepatch:** se existir qualquer entrada `livepatch=` com valor `"Y"`,
-   `"y"` ou `"1"`, o módulo exige o bit `ADM_LIVEPATCH`.
+3. **Livepatch:** se existir qualquer entrada `livepatch=`, com qualquer valor,
+   o módulo exige o bit `ADM_LIVEPATCH`. É o critério de
+   `check_modinfo_livepatch` no kernel, que só olha se a entrada existe.
+4. **Nome do arquivo:** o carregador informa o caminho do arquivo do módulo. O
+   verificador o reduz como o kmod (`path_to_modname`): nome-base até o primeiro
+   `.`, com `-` trocado por `_`, e exige que o resultado seja igual ao nome
+   canônico do ELF; senão recusa com `NOME_MODULO_NAO_AUTORIZADO`. O depmod
+   escolhe o módulo pelo nome do arquivo e põe `updates/` antes de `kernel/`;
+   sem esta regra, um `updates/ext4.ko` com nome interno autorizado sombrearia o
+   `ext4` da árvore principal. Entradas `alias=` de `.modinfo` não são
+   conferidas: fazem o modprobe carregar um módulo autorizado quando outro nome
+   é pedido, sem tirar o original do lugar.
 
 ## Máscara de admissão pré-carga e contexto de carga
 
@@ -158,7 +172,7 @@ assinados. Cada compilação exige o seu formato de manifesto complementar.
 ## Política local (`AMPO`)
 
 ```text
-política    = AMPO || 0x02 || conjunto:u8 || chave de revogação ||
+política    = AMPO || 0x02 || conjunto:u8 || chave de revogação || validade máxima:u64 ||
               número de nomes principais:u32 || nomes principais ||
               número de autoridades:u32 || autoridades
 nome        = comprimento:u8 (1..55) || bytes ASCII canônicos ([A-Za-z0-9_])
@@ -167,7 +181,9 @@ autorização = árvore:u32 (> 0) || componente:u32 || permissões:u64 ||
               número de nomes autorizados:u32 (> 0) || nomes autorizados
 ```
 
-O dono do sistema provisiona essa política por canal íntegro. `nomes principais`
+O dono do sistema provisiona essa política por canal íntegro. A `validade
+máxima` (`> 0`, em segundos) é o prazo mais longo que um manifesto, uma
+declaração ou uma tabela de revogação pode ter à frente de `agora`. `nomes principais`
 contém os nomes canônicos dos módulos da árvore principal do kernel (ordenados
 lexicograficamente, sem duplicatas; pode ser vazia em testes mínimos). As
 autoridades são ordenadas por `id`, as autorizações por `(árvore, componente)`
@@ -221,6 +237,12 @@ O estado é íntegro e persistente (`I3`) e guarda:
    em uma tabela de revogação desatualizada. Para renovar o prazo sem alterar
    gerações mínimas, a autoridade de revogação publica uma nova versão da tabela
    com `expira_em` estendido.
+   Se `expira_em - agora` passar da `validade máxima` da política, o verificador
+   recusa com `VALIDADE_EXCESSIVA` (manifesto e declaração em R3, tabela em
+   `iniciar` e `revogar`). Sem esse limite, quem tivesse a chave de revogação
+   (`A3`) assinaria uma tabela com `expira_em = 2^64 - 1` e, retendo as tabelas
+   novas, congelaria o verificador para sempre. Como a política é íntegra
+   (`I2`), o congelamento fica limitado à `validade máxima` mesmo sob `A3`.
 2. **Registro na instalação (`registrar`):** além do registro automático na
    primeira aceitação de um módulo, o gerenciador de pacotes pode invocar
    `registrar` ao instalar um pacote complementar novo. A operação aplica R2,
@@ -249,11 +271,11 @@ persistida atomicamente (R8) antes de devolver `OK`.
 | --- | --- | --- |
 | R1 | Na rota principal, usar a raiz confiável da imagem e reproduzir o patch v5 (tamanho da prova e caminho de Merkle). | `ENOPKG` ou `ENOKEY` |
 | R2 | Conferir ou reaproveitar (`comprovante`) a assinatura ML-DSA sob a chave única autorizada para a árvore na política e conferir `id_kernel` (`AMKI`). | `AUTORIDADE_NAO_AUTORIZADA`, `ASSINATURA_INVALIDA` ou `KERNEL_INCOMPATIVEL` |
-| R3 | Conferir monotonicidade do relógio (`agora >= ultimo_tempo`), frescor da tabela de revogação e do manifesto (`agora <= expira_em`) e monotonicidade de versão da árvore (recusar versão menor, ou igual com outro resumo assinado). | `RELOGIO_REGRESSIVO`, `REVOGACAO_EXPIRADA`, `MANIFESTO_EXPIRADO` ou `ROLLBACK` |
+| R3 | Conferir monotonicidade do relógio (`agora >= ultimo_tempo`), frescor da tabela de revogação e do manifesto (`agora <= expira_em`), prazo do manifesto dentro da validade máxima da política (`expira_em - agora <= validade_maxima`) e monotonicidade de versão da árvore (recusar versão menor, ou igual com outro resumo assinado). | `RELOGIO_REGRESSIVO`, `REVOGACAO_EXPIRADA`, `MANIFESTO_EXPIRADO`, `VALIDADE_EXCESSIVA` ou `ROLLBACK` |
 | R4 | Na árvore complementar, conferir `folhas > 0`, `profundidade == max(1, ceil(log2(folhas)))`, tamanho da prova (`4 + 32 × profundidade`) e `posição < folhas`. | `FORMATO_INVALIDO`, `ENOPKG` ou `POSICAO_INVALIDA` |
 | R5 | Recalcular a folha complementar `0x03` vinculada à árvore, posição, componente, geração e bytes do módulo e exigir que o caminho feche na raiz assinada (na linha de base, conferir SHA-256 do módulo). | `ENOKEY` |
-| R6 | Exigir `geração >= mínima(componente)` na tabela de revogação aceita. Na operação `revogar`, exigir assinatura da chave de revogação, `agora >= ultimo_tempo`, `agora <= tabela.expira_em`, versão superior (ou mesma tabela) e nenhuma geração mínima reduzida. | `REVOGADO`, `REVOGACAO_REGRESSIVA`, `RELOGIO_REGRESSIVO`, `REVOGACAO_EXPIRADA`, `ROLLBACK` ou `ASSINATURA_INVALIDA` |
-| R7 | Extrair nome canônico, licença e livepatch do ELF do módulo; exigir autorização para `(árvore, componente)`, exigir o nome canônico na lista de nomes do componente e exigir cobertura da máscara de admissão pré-carga para o contexto e metadados ELF (incluindo proteção contra sombreamento da árvore principal). | `FORMATO_INVALIDO`, `COMPONENTE_NAO_AUTORIZADO`, `NOME_MODULO_NAO_AUTORIZADO` ou `PERMISSAO_NEGADA` |
+| R6 | Exigir `geração >= mínima(componente)` na tabela de revogação aceita. Na operação `revogar`, exigir assinatura da chave de revogação, `agora >= ultimo_tempo`, `agora <= tabela.expira_em`, `tabela.expira_em - agora <= validade_maxima`, versão superior (ou mesma tabela) e nenhuma geração mínima reduzida. | `REVOGADO`, `REVOGACAO_REGRESSIVA`, `RELOGIO_REGRESSIVO`, `REVOGACAO_EXPIRADA`, `VALIDADE_EXCESSIVA`, `ROLLBACK` ou `ASSINATURA_INVALIDA` |
+| R7 | Extrair nome canônico, licença e livepatch do ELF do módulo; exigir que o nome do arquivo, reduzido como no kmod, seja o nome canônico do ELF; exigir autorização para `(árvore, componente)`, exigir o nome canônico na lista de nomes do componente e exigir cobertura da máscara de admissão pré-carga para o contexto e metadados ELF (incluindo proteção contra sombreamento da árvore principal). | `FORMATO_INVALIDO`, `COMPONENTE_NAO_AUTORIZADO`, `NOME_MODULO_NAO_AUTORIZADO` ou `PERMISSAO_NEGADA` |
 | R8 | Persistir atomicamente o estado atualizado (versão, resumo, comprovante e `ultimo_tempo`) sob trava antes de devolver decisão, raiz, autoridade reconhecida e motivo. | `ERRO_PERSISTENCIA` |
 
 `FORMATO_INVALIDO` cobre entradas que violam a codificação binária, bits

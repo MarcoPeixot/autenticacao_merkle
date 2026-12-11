@@ -19,6 +19,7 @@
 #include <time.h>
 
 #include "arquivos.h"
+#include "elf.h"
 #include "formatos.h"
 #include "mrauth.h"
 
@@ -32,6 +33,8 @@ struct caso {
     uint64_t geracao;
     struct bytes modulo;
     struct bytes autenticacao;
+    char nome[NOME_MODULO_MAX + 1]; /* nome do ELF, usado como nome do arquivo */
+    struct bytes nome_arquivo;
 };
 
 struct arvore {
@@ -124,6 +127,11 @@ static void carregar(const char *pasta, int conjunto, bool assinados)
         c->modulo.dados = pedaco(&dados, &posicao, c->modulo.tamanho);
         c->autenticacao.tamanho = ler_u32(pedaco(&dados, &posicao, 4));
         c->autenticacao.dados = pedaco(&dados, &posicao, c->autenticacao.tamanho);
+        struct metadados_elf elf;
+        if (c->arvore != 0 && ler_metadados_elf(c->modulo, &elf)) {
+            memcpy(c->nome, elf.nome, elf.tamanho_nome + 1);
+            c->nome_arquivo = (struct bytes){ (const unsigned char *)c->nome, elf.tamanho_nome };
+        }
     }
     principais = malloc((total_casos + 1) * sizeof(size_t));
     complementares = malloc((total_casos + 1) * sizeof(size_t));
@@ -191,6 +199,7 @@ static struct decisao_mrauth verificar_um_complementar(size_t i, struct bytes es
         .geracao = c->geracao,
         .agora = agora_medicao,
         .contexto_carga = contexto_medicao,
+        .nome_arquivo = c->nome_arquivo,
     };
     return verificar_complementar(bytes_de(&politica), estado_lido, &entrada, novo);
 }
@@ -231,7 +240,7 @@ static size_t conferir_lote(bool assinados, const struct buffer *inicial, double
         struct buffer novo;
         struct decisao_mrauth decisao = assinados
             ? verificar_modulo_assinado(bytes_de(&politica), estado_lido, kernel.dados, c->autenticacao,
-                                        c->modulo, agora_medicao, contexto_medicao, &novo)
+                                        c->modulo, c->nome_arquivo, agora_medicao, contexto_medicao, &novo)
             : verificar_um_complementar(i, estado_lido, &novo);
         if (decisao.motivo != MERKLE_OK) {
             fprintf(stderr, "medir: lote recusou o módulo complementar %zu (motivo %d)\n",

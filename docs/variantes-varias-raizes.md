@@ -22,10 +22,11 @@ Todos os ataques partem do mesmo estado: a árvore 7 da autoridade 1 (componente
 | Permissão acima da autorizada | V2 | R7 | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | **aceita** |
 | Carga em lockdown sem permissão | V2 | R7 | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | PERMISSAO_NEGADA | **aceita** |
 | Autoridade NVIDIA publica módulo ext4 | V2 | R7 | NOME_MODULO_NAO_AUTORIZADO | **aceita** | NOME_MODULO_NAO_AUTORIZADO | NOME_MODULO_NAO_AUTORIZADO | NOME_MODULO_NAO_AUTORIZADO | NOME_MODULO_NAO_AUTORIZADO | NOME_MODULO_NAO_AUTORIZADO | **aceita** |
+| Módulo autorizado no arquivo ext4.ko | V2 | R7 | NOME_MODULO_NAO_AUTORIZADO | **aceita** | NOME_MODULO_NAO_AUTORIZADO | NOME_MODULO_NAO_AUTORIZADO | NOME_MODULO_NAO_AUTORIZADO | NOME_MODULO_NAO_AUTORIZADO | NOME_MODULO_NAO_AUTORIZADO | **aceita** |
 
 ## O que a tabela mostra
 
-- A versão completa recusa todos os 16 ataques.
-- A extensão mínima deixa passar 8 ataques: as duas voltas de versão, os três ataques temporais/congelamento, as duas formas de geração revogada e o sombreamento de `ext4` publicado pela autoridade da NVIDIA.
+- A versão completa recusa todos os 17 ataques.
+- A extensão mínima deixa passar 9 ataques: as duas voltas de versão, os três ataques temporais/congelamento, as duas formas de geração revogada e as duas formas de sombrear o `ext4`: um módulo chamado `ext4` publicado pela autoridade da NVIDIA e um módulo com nome interno autorizado gravado como `ext4.ko`, que o depmod escolheria pelo nome do arquivo.
 - A R5 é a única que barra o módulo alterado, a prova de outra árvore e a geração declarada falsa (sem ela a geração deixa de estar comprometida na folha e R6 compara um valor escolhido pelo atacante).
 - **Sem a R4 nenhum ataque passa:** a posição fora da faixa cai na R5 com `ENOKEY`, porque a posição completa de 32 bits entra no hash da folha. Da mesma forma, sem a R2 a autoridade que assina a árvore de outra ainda cai na R7 com `COMPONENTE_NAO_AUTORIZADO`. Ambas atuam como defesa em profundidade (e fornecem diagnósticos específicos antes de gastar hashes ou expor erros genéricos).

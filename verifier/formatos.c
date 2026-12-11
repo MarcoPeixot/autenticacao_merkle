@@ -191,8 +191,12 @@ bool ler_politica(struct bytes bruto, uint32_t arvore, uint32_t autoridade_pedid
     const size_t chave_bytes = saida->conjunto->chave_bytes;
     consumir(&bruto, 6);
     saida->chave_revogacao = consumir(&bruto, chave_bytes);
+    const unsigned char *validade = consumir(&bruto, 8);
     const unsigned char *num_principais = consumir(&bruto, 4);
-    if (saida->chave_revogacao == NULL || num_principais == NULL)
+    if (saida->chave_revogacao == NULL || validade == NULL || num_principais == NULL)
+        return false;
+    saida->validade_maxima = ler_u64(validade);
+    if (saida->validade_maxima == 0)
         return false;
     if (!ler_lista_nomes(&bruto, ler_u32(num_principais), true, &saida->nomes_principais))
         return false;

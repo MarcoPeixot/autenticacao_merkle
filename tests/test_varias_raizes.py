@@ -31,6 +31,7 @@ class Matriz(unittest.TestCase):
                 "Geração revogada",
                 revogada_como_nova,
                 "Autoridade NVIDIA publica módulo ext4",
+                "Módulo autorizado no arquivo ext4.ko",
             ],
             "sem R2": ["Manifesto com assinatura forjada", "Kernel de outro sistema"],
             "sem R3": [
@@ -51,6 +52,7 @@ class Matriz(unittest.TestCase):
                 "Permissão acima da autorizada",
                 "Carga em lockdown sem permissão",
                 "Autoridade NVIDIA publica módulo ext4",
+                "Módulo autorizado no arquivo ext4.ko",
             ],
         }
         for variante, ataques in esperado.items():
@@ -84,8 +86,12 @@ class Modelo(unittest.TestCase):
         self.assertEqual(registros[76:], struct.pack(">IQ", 9, 1) + b"a" * 32 + bytes(32))
 
     def test_estado_de_formato_antigo_ou_desconhecido_e_recusado(self):
+        # Um estado válido, em que só o byte de formato muda: a recusa vem do formato, e não de outro campo.
+        tabela = struct.pack(">4sBQQI", b"AMRV", 1, 1, 10, 0) + bytes(2420)
+        valido = vr.montar_estado(5, tabela, vr.Registros(), None)
+        self.assertIsNotNone(vr.ler_estado(valido, 2420))
         for versao in (1, 2, 4):
-            self.assertIsNone(vr.ler_estado(b"AMES" + bytes([versao]) + bytes(16), 2420))
+            self.assertIsNone(vr.ler_estado(valido[:4] + bytes([versao]) + valido[5:], 2420))
 
     def test_politica_ampo_v2_valida_ordem_e_nomes(self):
         chave = bytes(1312)
@@ -95,7 +101,7 @@ class Modelo(unittest.TestCase):
         def autoridade(numero):
             return struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", numero, 42, 1) + nomes
 
-        cabecalho = b"AMPO\x02" + bytes([44]) + chave + principais + struct.pack(">I", 2)
+        cabecalho = b"AMPO\x02" + bytes([44]) + chave + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO) + principais + struct.pack(">I", 2)
         pol = vr.ler_politica(cabecalho + autoridade(1) + autoridade(2), 1, 1, 42)
         self.assertIsNotNone(pol)
         self.assertEqual(pol.nomes_principais, frozenset({"ext4"}))
@@ -106,7 +112,7 @@ class Modelo(unittest.TestCase):
     def test_duas_autoridades_na_mesma_arvore_deixam_a_arvore_ambigua(self):
         chave = bytes(1312)
         nomes = vr.codificar_lista_nomes(["nvidia"])
-        politica = b"AMPO\x02" + bytes([44]) + chave + struct.pack(">I", 0) + struct.pack(">I", 2)
+        politica = b"AMPO\x02" + bytes([44]) + chave + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO) + struct.pack(">I", 0) + struct.pack(">I", 2)
         for numero in (1, 2):
             politica += struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", 7, 42, 1) + nomes
         self.assertTrue(vr.ler_politica(politica, 7, 1, 42).arvore_ambigua)

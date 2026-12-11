@@ -15,6 +15,7 @@ struct entrada_mrauth {
     uint64_t geracao;
     uint64_t agora;
     uint8_t contexto_carga;
+    struct bytes nome_arquivo;
 };
 
 struct decisao_mrauth {
@@ -36,7 +37,8 @@ struct decisao_mrauth registrar_manifesto(
 
 struct decisao_mrauth verificar_modulo_assinado(
     struct bytes politica, struct bytes estado, const unsigned char *kernel,
-    struct bytes declaracao, struct bytes modulo, uint64_t agora, uint8_t contexto_carga,
+    struct bytes declaracao, struct bytes modulo, struct bytes nome_arquivo, uint64_t agora,
+    uint8_t contexto_carga,
     struct buffer *estado_novo);
 
 enum resultado_merkle iniciar_estado(

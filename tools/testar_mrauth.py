@@ -16,7 +16,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ref.elf_modulo import montar_modulo_elf
+from ref.elf_modulo import ler_metadados_elf, montar_modulo_elf
 from ref.merkle import MerkleTree
 from ref.varias_raizes import (
     ADM_CARGA_LOCKDOWN,
@@ -28,6 +28,7 @@ from ref.varias_raizes import (
     CTX_LOCKDOWN,
     CTX_POS_BOOT,
     calcular_id_kernel,
+    VALIDADE_MAXIMA_PADRAO,
     codificar_lista_nomes,
 )
 from tools.conjuntos import corpo_declaracao_modulo
@@ -105,7 +106,7 @@ class Cenario:
     def montar_politica(self, arvores, permissoes=ADM_CARGA_NORMAL | ADM_CARGA_LOCKDOWN,
                         nomes=NOMES_NVIDIA, principais=NOMES_PRINCIPAIS):
         """AMPO v2: autoridade -> árvores autorizadas com COMPONENTE, máscara e lista de nomes."""
-        politica = bytearray(b"AMPO\x02" + bytes([self.conjunto]) + self.publicas[0])
+        politica = bytearray(b"AMPO\x02" + bytes([self.conjunto]) + self.publicas[0] + struct.pack(">Q", VALIDADE_MAXIMA_PADRAO))
         politica += codificar_lista_nomes(principais)
         politica += struct.pack(">I", len(arvores))
         for autoridade in sorted(arvores):
@@ -142,12 +143,23 @@ class Cenario:
         manifesto = self.assinar(corpo, autoridade if autoridade in self.chaves else 1)
         return manifesto, prova, raiz
 
+    def modulo(self, nome, modulo, arquivo=None):
+        """Grava o módulo com o nome do ELF, como no disco (o verificador confere o nome do arquivo)."""
+        if arquivo is None:
+            elf = ler_metadados_elf(modulo)
+            arquivo = (elf.nome if elf else "modulo") + ".ko"
+        pasta = self.pasta / "modulos" / nome
+        pasta.mkdir(parents=True, exist_ok=True)
+        caminho = pasta / arquivo
+        caminho.write_bytes(modulo)
+        return caminho
+
     def argumentos(self, nome, manifesto, prova, *, modulo=MODULOS[-1], componente=COMPONENTE,
-                   geracao=2, kernel=KERNEL, politica=None, agora=AGORA, contexto=0):
+                   geracao=2, kernel=KERNEL, politica=None, agora=AGORA, contexto=0, arquivo=None):
         return (
             "complementar", politica or self.politica, self.estado, kernel.hex(),
             self.arquivo(nome + ".manifesto", manifesto), str(componente), str(geracao),
-            self.arquivo(nome + ".modulo", modulo), self.arquivo(nome + ".prova", prova),
+            self.modulo(nome, modulo, arquivo), self.arquivo(nome + ".prova", prova),
             str(agora), str(contexto),
         )
 
@@ -335,6 +347,21 @@ def testar(executavel, formato, conjunto, pasta, completo):
     caso.verificar("livepatch autorizado", "OK", man_lp_ok, prova_lp, raiz_lp_ok,
                    modulo=mod_lp, politica=pol_completa)
 
+    # Revisão do PR #8: o verificador lê o módulo como o kernel e o kmod.
+    for nome, motivo, modulo in (
+        ("livepatch com qualquer valor", "PERMISSAO_NEGADA",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("livepatch=N",))),
+        ("modinfo sem nul final", "FORMATO_INVALIDO", montar_modulo_elf("nvidia", licenca="GPL", sem_nul_final=True)),
+        ("modinfo duplicada", "FORMATO_INVALIDO", montar_modulo_elf("nvidia", licenca="GPL", duplicar_modinfo=True)),
+        ("modulo sem licenca e proprietario", "PERMISSAO_NEGADA", montar_modulo_elf("nvidia", licenca=None)),
+    ):
+        man_rev, prova_rev, raiz_rev = caso.manifesto(versao=7, modulos=(modulo,), permissoes=ADM_CARGA_NORMAL)
+        caso.verificar(nome, motivo, man_rev, prova_rev, raiz_rev, modulo=modulo, politica=pol_completa)
+    man_v7, _, raiz_v7 = caso.manifesto(versao=7)
+    caso.verificar("arquivo ext4.ko com nome interno nvidia", "NOME_MODULO_NAO_AUTORIZADO", man_v7, prova, raiz_v7,
+                   arquivo="ext4.ko")
+    caso.verificar("carga normal sem o bit", "PERMISSAO_NEGADA", caso.manifesto(versao=7, permissoes=0)[0], prova, raiz_v7)
+
     # ELF32 big-endian também é aceito.
     mod_be = montar_modulo_elf("nvidia-drm", licenca="Dual BSD/GPL", elf32=True, big_endian=True)
     uma_folha, prova_uma, raiz_uma = caso.manifesto(arvore=5, modulos=(mod_be,))
@@ -440,7 +467,7 @@ def testar_linha_de_base(executavel, pasta):
 
     def verificar(nome, motivo, declaracao, modulo, reconhecida=True, assinaturas=1, agora=AGORA, contexto=0):
         args = ("modulo-assinado", caso.politica, caso.estado, KERNEL.hex(),
-                caso.arquivo(nome + ".decl", declaracao), caso.arquivo(nome + ".modulo", modulo),
+                caso.arquivo(nome + ".decl", declaracao), caso.modulo(nome, modulo),
                 str(agora), str(contexto))
         caso.conferir(nome, motivo, args, b"" if reconhecida else None, assinaturas=assinaturas)
 
@@ -481,7 +508,63 @@ def testar_linha_de_base(executavel, pasta):
     verificar("rollback na linha de base", "ROLLBACK", declaracao1, primeiro)
     caso.gerir("revogar", "revogação na linha de base", "OK", caso.tabela(2, ((COMPONENTE, 3),)), assinaturas=1)
     verificar("geração revogada na linha de base", "REVOGADO", declarar(primeiro, versao=2), primeiro)
-    verificar("geração permitida na linha de base", "OK", declarar(primeiro, versao=2, geracao=3), primeiro)
+    permitida = declarar(primeiro, versao=2, geracao=3)
+    verificar("geração permitida na linha de base", "OK", permitida, primeiro)
+    # O relógio avança mesmo quando a declaração já está registrada.
+    verificar("mesma declaração mais tarde", "OK", permitida, primeiro, agora=AGORA + 100)
+    verificar("relógio depois da linha de base", "RELOGIO_REGRESSIVO", permitida, primeiro, agora=AGORA + 50)
+    return caso.casos
+
+
+def testar_correcoes(executavel, pasta):
+    """Bordas e checagens apontadas na revisão do PR #8: validade máxima, expiração, relógio e política."""
+    caso = Cenario(pasta, executavel, 1, 44)
+    caso.gerir("iniciar", "tabela inicial com validade excessiva", "VALIDADE_EXCESSIVA",
+               caso.tabela(1, expira_em=AGORA + VALIDADE_MAXIMA_PADRAO + 1))
+    caso.gerir("iniciar", "tabela inicial no limite da validade", "OK",
+               caso.tabela(1, expira_em=AGORA + VALIDADE_MAXIMA_PADRAO))
+
+    # Política: bit reservado, nomes fora de ordem e validade máxima zero.
+    manifesto, prova, raiz = caso.manifesto()
+    base = caso.montar_politica({1: (7,)})
+    ordenada = codificar_lista_nomes(NOMES_NVIDIA)
+    invertida = sorted(NOMES_NVIDIA, reverse=True)
+    desordenada = struct.pack(">I", len(invertida)) + b"".join(bytes([len(n)]) + n.encode() for n in invertida)
+    assert base.count(ordenada) == 1
+    chave = CHAVE_BYTES[44]
+    for nome, politica in (
+        ("politica com bit reservado", caso.montar_politica({1: (7,)}, permissoes=ADM_CARGA_NORMAL | 0x40)),
+        ("politica com nomes fora de ordem", base.replace(ordenada, desordenada)),
+        ("politica com validade maxima zero", base[:6 + chave] + bytes(8) + base[6 + chave + 8:]),
+    ):
+        caso.verificar(nome, "FORMATO_INVALIDO", manifesto, prova, politica=caso.arquivo(nome, politica))
+
+    # Validade máxima e expiração exatamente em `agora`.
+    longo, _, _ = caso.manifesto(expira_em=AGORA + VALIDADE_MAXIMA_PADRAO + 1)
+    caso.verificar("manifesto com validade excessiva", "VALIDADE_EXCESSIVA", longo, prova, raiz)
+    no_limite, _, _ = caso.manifesto(expira_em=AGORA)
+    caso.verificar("manifesto que expira exatamente agora", "OK", no_limite, prova, raiz)
+
+    # O relógio avança mesmo quando o comprovante dispensa o ML-DSA.
+    v2, _, _ = caso.manifesto(versao=2)
+    caso.verificar("aceite da v2", "OK", v2, prova, raiz)
+    caso.verificar("v2 reaproveitada mais tarde", "OK", v2, prova, raiz, agora=AGORA + 100)
+    caso.verificar("relogio depois do reaproveitamento", "RELOGIO_REGRESSIVO", v2, prova, raiz, agora=AGORA + 50)
+    caso.registrar("registrar a mesma v2 mais tarde", "OK", v2, raiz, agora=AGORA + 200)
+    caso.verificar("relogio depois do registrar", "RELOGIO_REGRESSIVO", v2, prova, raiz, agora=AGORA + 150)
+    vazio, _, _ = caso.manifesto(versao=3, folhas=0)
+    caso.registrar("registrar arvore vazia", "FORMATO_INVALIDO", vazio, raiz, agora=AGORA + 200)
+
+    instante = AGORA + 300
+    caso.gerir("revogar", "revogar com validade excessiva", "VALIDADE_EXCESSIVA",
+               caso.tabela(2, expira_em=instante + VALIDADE_MAXIMA_PADRAO + 1), agora=instante)
+    caso.gerir("revogar", "tabela nova que expira exatamente agora", "OK",
+               caso.tabela(2, expira_em=instante), agora=instante)
+    caso.verificar("tabela do estado expira exatamente agora", "OK", v2, prova, raiz, agora=instante)
+
+    so_this = montar_modulo_elf(None, nome_this_module="nvidia", licenca="GPL", payload=b"so this_module")
+    man_this, prova_this, raiz_this = caso.manifesto(versao=3, modulos=(so_this,))
+    caso.verificar("nome so em this_module", "OK", man_this, prova_this, raiz_this, modulo=so_this, agora=instante)
     return caso.casos
 
 
@@ -534,7 +617,7 @@ def testar_equivalencia(executavel, formato, conjunto, pasta):
             else:
                 argumentos = ("modulo-assinado", politica or caso.politica, estado, kernel.hex(),
                               caso.arquivo(nome + ".decl", assinatura),
-                              caso.arquivo(nome + ".modulo", modulo), str(agora), str(contexto))
+                              caso.modulo(nome, modulo), str(agora), str(contexto))
                 caso.conferir(nome, motivo, argumentos, b"" if reconhecida else None, autoridade)
             if motivo != "OK" and estado.read_bytes() != anterior:
                 raise AssertionError(f"{nome}: recusa alterou o estado de {estado.name}")
@@ -586,6 +669,9 @@ def main(padrao, enderecos, instrumentado):
     with tempfile.TemporaryDirectory() as pasta:
         total_assinadas = testar_linha_de_base(instrumentado, Path(pasta))
     print(f"{total_assinadas} checagens da linha de base com assinatura por módulo.")
+    with tempfile.TemporaryDirectory() as pasta:
+        total_correcoes = testar_correcoes(padrao, Path(pasta))
+    print(f"{total_correcoes} checagens de validade máxima, bordas de expiração, relógio e política.")
     total_equivalencia = 0
     for executavel, formato in ((padrao, 1), (enderecos, 2)):
         for conjunto in CHAVE_BYTES:

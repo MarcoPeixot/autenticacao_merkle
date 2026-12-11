@@ -16,6 +16,7 @@ struct metadados_elf {
 };
 
 bool nome_canonico_valido(const unsigned char *dados, size_t tamanho);
+bool nome_do_arquivo(struct bytes caminho, char destino[NOME_MODULO_MAX + 1], size_t *tamanho);
 bool ler_metadados_elf(struct bytes modulo, struct metadados_elf *saida);
 
 #endif

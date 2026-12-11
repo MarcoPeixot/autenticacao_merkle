@@ -123,6 +123,18 @@ static bool nome_secao_igual(struct bytes shstrtab, uint32_t sh_name, const char
     return len == strlen(alvo) && memcmp(inicio, alvo, len) == 0;
 }
 
+bool nome_do_arquivo(struct bytes caminho, char destino[NOME_MODULO_MAX + 1], size_t *tamanho)
+{
+    /* Como path_to_modname no kmod: nome-base até o primeiro '.', com '-' trocado por '_'. */
+    size_t inicio = caminho.tamanho;
+    while (inicio > 0 && caminho.dados[inicio - 1] != '/')
+        inicio--;
+    size_t fim = inicio;
+    while (fim < caminho.tamanho && caminho.dados[fim] != '.')
+        fim++;
+    return canonicalizar_nome(caminho.dados + inicio, fim - inicio, destino, tamanho);
+}
+
 bool ler_metadados_elf(struct bytes modulo, struct metadados_elf *saida)
 {
     *saida = (struct metadados_elf){0};
@@ -178,7 +190,8 @@ bool ler_metadados_elf(struct bytes modulo, struct metadados_elf *saida)
             tem_this_module = true;
         }
     }
-    if (!tem_modinfo)
+    /* O kernel lê os valores com strcmp, que passaria do fim de uma .modinfo sem \0 final. */
+    if (!tem_modinfo || modinfo.tamanho == 0 || modinfo.dados[modinfo.tamanho - 1] != '\0')
         return false;
 
     bool tem_nome_modinfo = false;
@@ -210,9 +223,8 @@ bool ler_metadados_elf(struct bytes modulo, struct metadados_elf *saida)
             if (!licenca_compativel_gpl(entrada + 8, len - 8))
                 licenca_nao_gpl = true;
         } else if (len >= 10 && memcmp(entrada, "livepatch=", 10) == 0) {
-            size_t vlen = len - 10;
-            if (vlen == 1 && (entrada[10] == 'Y' || entrada[10] == 'y' || entrada[10] == '1'))
-                eh_livepatch = true;
+            /* Como check_modinfo_livepatch no kernel: basta a entrada existir, qualquer que seja o valor. */
+            eh_livepatch = true;
         }
     }
 

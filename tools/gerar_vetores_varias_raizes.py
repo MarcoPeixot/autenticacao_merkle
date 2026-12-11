@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 from ref import varias_raizes as vr
-from ref.elf_modulo import montar_modulo_elf
+from ref.elf_modulo import arquivo_do_modulo, montar_modulo_elf
 from ref.merkle import MerkleTree
 from tools.conjuntos import ArvoreComEnderecos, OpenSSL, achar_openssl, corpo_declaracao_modulo
 
@@ -112,11 +112,11 @@ def executar_passo(passo: Dict, blobs: Dict[str, str], estado: Optional[bytes], 
         decisao = vr.verificar_complementar(
             b("politica"), estado, bytes.fromhex(passo["kernel"]), b("manifesto"), passo["componente"],
             passo["geracao"], b("modulo"), b("prova"), passo["agora"], passo["contexto"],
-            valida=contador, enderecos=formato == 2)
+            valida=contador, enderecos=formato == 2, arquivo=passo["arquivo"].encode())
     elif comando == "modulo-assinado":
         decisao = vr.verificar_modulo_assinado(
             b("politica"), estado, bytes.fromhex(passo["kernel"]), b("declaracao"), b("modulo"),
-            passo["agora"], passo["contexto"], valida=contador)
+            passo["agora"], passo["contexto"], valida=contador, arquivo=passo["arquivo"].encode())
     else:
         raise ValueError(f"comando desconhecido: {comando}")
     novo = decisao.estado_novo if decisao.estado_novo is not None else estado
@@ -172,15 +172,16 @@ class Roteiro:
         self.t7 = {g: Arvore(formato, 7, MODULOS_7, COMPONENTES_7, g) for g in (2, 3)}
         self.t3 = Arvore(formato, 3, MODULOS_3, [COMPONENTE] * 5, 3)
 
-    def montar_politica(self, chave_da_autoridade_1: str = "autoridade 1", arvores_da_2=(3,)) -> bytes:
+    def montar_politica(self, chave_da_autoridade_1: str = "autoridade 1", arvores_da_2=(3,),
+                        nomes_nvidia=NOMES_NVIDIA) -> bytes:
         """AMPO v2: autoridade 1 com árvores 7 (NVIDIA) e 9 (IPU6); autoridade 2 com árvores_da_2 (ZFS)."""
         p = self.a.publica
         perm = vr.ADM_CARGA_NORMAL | vr.ADM_CARGA_LOCKDOWN
-        corpo = bytearray(b"AMPO" + bytes([2, self.conjunto]) + p("revogacao"))
+        corpo = bytearray(b"AMPO" + bytes([2, self.conjunto]) + p("revogacao") + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO))
         corpo += vr.codificar_lista_nomes(NOMES_PRINCIPAIS)
         corpo += struct.pack(">I", 2)
         corpo += struct.pack(">I", 1) + p(chave_da_autoridade_1) + struct.pack(">I", 2)
-        corpo += struct.pack(">IIQ", 7, COMPONENTE, perm) + vr.codificar_lista_nomes(NOMES_NVIDIA)
+        corpo += struct.pack(">IIQ", 7, COMPONENTE, perm) + vr.codificar_lista_nomes(nomes_nvidia)
         corpo += struct.pack(">IIQ", 9, COMPONENTE, perm) + vr.codificar_lista_nomes(NOMES_PACOTE_9)
         corpo += struct.pack(">I", 2) + p("autoridade 2") + struct.pack(">I", len(arvores_da_2))
         for a in arvores_da_2:
@@ -241,24 +242,25 @@ class Roteiro:
     def complementar(self, nome: str, motivo: str, manifesto: bytes, arvore: Arvore, pos: int, *,
                      modulo: Optional[bytes] = None, prova: Optional[bytes] = None, geracao: Optional[int] = None,
                      kernel: bytes = KERNEL, politica: Optional[bytes] = None,
-                     agora: int = AGORA, contexto: int = 0) -> None:
+                     agora: int = AGORA, contexto: int = 0, arquivo: Optional[str] = None) -> None:
+        modulo = arvore.modulos[pos] if modulo is None else modulo
         self.passo(nome, motivo, "complementar", politica, kernel=kernel.hex(), manifesto=manifesto,
                    componente=arvore.componentes[pos], geracao=arvore.geracao if geracao is None else geracao,
-                   modulo=arvore.modulos[pos] if modulo is None else modulo,
-                   prova=arvore.prova(pos) if prova is None else prova,
-                   agora=agora, contexto=contexto)
+                   modulo=modulo, prova=arvore.prova(pos) if prova is None else prova,
+                   agora=agora, contexto=contexto, arquivo=arquivo or arquivo_do_modulo(modulo))
 
     def modulo_assinado(self, nome: str, motivo: str, declaracao: bytes, modulo: bytes,
-                        kernel: bytes = KERNEL, agora: int = AGORA, contexto: int = 0) -> None:
+                        kernel: bytes = KERNEL, agora: int = AGORA, contexto: int = 0,
+                        arquivo: Optional[str] = None) -> None:
         self.passo(nome, motivo, "modulo-assinado", kernel=kernel.hex(), declaracao=declaracao,
-                   modulo=modulo, agora=agora, contexto=contexto)
+                   modulo=modulo, agora=agora, contexto=contexto, arquivo=arquivo or arquivo_do_modulo(modulo))
 
     def documento(self) -> Dict:
         return {"nome": self.nome, "conjunto": self.conjunto, "formato": self.formato, "passos": self.passos}
 
 
 def completo(r: Roteiro) -> None:
-    """Todos os 18 motivos não dependentes do sistema de arquivos e todos os 5 comandos."""
+    """Todos os motivos, exceto ERRO_CRIPTOGRAFICO e ERRO_PERSISTENCIA, e os 5 comandos."""
     t7, t7g3, t3 = r.t7[2], r.t7[3], r.t3
     man = r.manifesto(t7, 2)
 
@@ -363,6 +365,72 @@ def completo(r: Roteiro) -> None:
                       r.declaracao(MODULOS_9[0], versao=2, geracao=3, publicacao=hashlib.sha256(b"2").digest()),
                       MODULOS_9[0], agora=t_novo)
     r.complementar("árvore de outra autoridade", vr.OK, r.manifesto(t3, 1, autoridade=2), t3, 1, agora=t_novo)
+
+    # Revisão do PR #8: caminhos que o diferencial ainda não cobria.
+    validade = vr.VALIDADE_MAXIMA_PADRAO
+    r.complementar("comprovante reaproveitado mais tarde", vr.OK, man3, t7g3, 0, agora=t_novo + 100)
+    t1 = t_novo + 100
+    r.complementar("relógio depois do comprovante reaproveitado", vr.RELOGIO_REGRESSIVO, man3, t7g3, 0,
+                   agora=t_novo + 50)
+    r.complementar("módulo autorizado no arquivo ext4.ko", vr.NOME_MODULO_NAO_AUTORIZADO, man3, t7g3, 0,
+                   agora=t1, arquivo="ext4.ko")
+    r.complementar("carga pós-boot sem bit", vr.PERMISSAO_NEGADA, man3, t7g3, 0, agora=t1, contexto=vr.CTX_POS_BOOT)
+    r.complementar("carga em lockdown e pós-boot sem bits", vr.PERMISSAO_NEGADA, man3, t7g3, 0, agora=t1,
+                   contexto=vr.CTX_LOCKDOWN | vr.CTX_POS_BOOT)
+
+    def arvore_de(modulo: bytes) -> Arvore:
+        return Arvore(r.formato, 7, [modulo], [COMPONENTE], 3)
+
+    for nome, motivo, modulo in (
+        ("livepatch com valor N", vr.PERMISSAO_NEGADA,
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("livepatch=N",), payload=b"lp")),
+        (".modinfo sem \\0 final", vr.FORMATO_INVALIDO,
+         montar_modulo_elf("nvidia", licenca="GPL", sem_nul_final=True, payload=b"sem nul")),
+        ("módulo sem licença exige o bit de proprietário", vr.PERMISSAO_NEGADA,
+         montar_modulo_elf("nvidia", licenca=None, payload=b"sem licenca")),
+    ):
+        a = arvore_de(modulo)
+        r.complementar(nome, motivo, r.manifesto(a, 4), a, 0, agora=t1)
+    a_ext4 = arvore_de(MODULO_EXT4)
+    r.complementar("sombrear ext4 sem o bit de substituição", vr.PERMISSAO_NEGADA, r.manifesto(a_ext4, 4), a_ext4, 0,
+                   agora=t1, politica=r.montar_politica(nomes_nvidia=("ext4", *NOMES_NVIDIA)))
+    r.complementar("manifesto com validade excessiva", vr.VALIDADE_EXCESSIVA,
+                   r.manifesto(t7g3, 4, expira_em=t1 + validade + 1), t7g3, 0, agora=t1)
+
+    r.registrar("registrar com kernel de outro sistema", vr.KERNEL_INCOMPATIVEL, r.manifesto(t7g3, 4),
+                kernel=OUTRO_KERNEL, agora=t1)
+    r.registrar("registrar manifesto expirado", vr.MANIFESTO_EXPIRADO, r.manifesto(t7g3, 4, expira_em=AGORA - 1),
+                agora=t1)
+    r.registrar("registrar versão antiga", vr.ROLLBACK, r.manifesto(t7, 1), agora=t1)
+    r.registrar("registrar profundidade errada", vr.FORMATO_INVALIDO, r.manifesto(t7g3, 4, niveis_a_mais=1), agora=t1)
+
+    publicacao_2 = hashlib.sha256(b"2").digest()
+    r.modulo_assinado("linha de base, declaração expirada", vr.MANIFESTO_EXPIRADO,
+                      r.declaracao(MODULOS_9[0], versao=3, geracao=3, expira_em=AGORA - 1), MODULOS_9[0], agora=t1)
+    r.modulo_assinado("linha de base, relógio regressivo", vr.RELOGIO_REGRESSIVO,
+                      r.declaracao(MODULOS_9[0], versao=2, geracao=3, publicacao=publicacao_2), MODULOS_9[0], agora=AGORA)
+    r.modulo_assinado("linha de base, ext4", vr.NOME_MODULO_NAO_AUTORIZADO,
+                      r.declaracao(MODULO_EXT4, versao=3, geracao=3), MODULO_EXT4, agora=t1)
+    r.modulo_assinado("linha de base, arquivo ext4.ko", vr.NOME_MODULO_NAO_AUTORIZADO,
+                      r.declaracao(MODULOS_9[0], versao=2, geracao=3, publicacao=publicacao_2), MODULOS_9[0],
+                      agora=t1, arquivo="ext4.ko")
+    r.modulo_assinado("linha de base, validade excessiva", vr.VALIDADE_EXCESSIVA,
+                      r.declaracao(MODULOS_9[0], versao=3, geracao=3, expira_em=t1 + validade + 1), MODULOS_9[0],
+                      agora=t1)
+
+    r.gerir("revogar com relógio regressivo", vr.RELOGIO_REGRESSIVO, "revogar", r.tabela(3, {COMPONENTE: 3}),
+            agora=AGORA)
+    r.gerir("revogar com tabela expirada", vr.REVOGACAO_EXPIRADA, "revogar",
+            r.tabela(3, {COMPONENTE: 3}, expira_em=AGORA - 1), agora=t1)
+    r.gerir("revogar com validade excessiva", vr.VALIDADE_EXCESSIVA, "revogar",
+            r.tabela(3, {COMPONENTE: 3}, expira_em=t1 + validade + 1), agora=t1)
+
+    be = arvore_de(montar_modulo_elf("nvidia-drm", licenca="Dual BSD/GPL", elf32=True, big_endian=True))
+    r.complementar("ELF32 big-endian", vr.OK, r.manifesto(be, 4), be, 0, agora=t1)
+    so_this = arvore_de(montar_modulo_elf(None, nome_this_module="nvidia", licenca="GPL", payload=b"so this"))
+    man_this = r.manifesto(so_this, 5)
+    r.complementar("nome só em this_module", vr.OK, man_this, so_this, 0, agora=t1)
+    r.complementar("tabela do estado expira exatamente agora", vr.OK, man_this, so_this, 0, agora=EXPIRA_REVOGACAO)
 
 
 def curto(r: Roteiro) -> None:

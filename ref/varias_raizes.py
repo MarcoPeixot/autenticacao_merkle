@@ -22,7 +22,7 @@ import struct
 from dataclasses import dataclass, field
 from typing import Callable, FrozenSet, List, Optional, Sequence, Tuple
 
-from ref.elf_modulo import ler_metadados_elf, nome_canonico_valido
+from ref.elf_modulo import ler_metadados_elf, nome_canonico_valido, nome_do_arquivo
 
 MANIFESTO_BYTES = 106
 DECLARACAO_PACOTE_BYTES = 101
@@ -61,6 +61,10 @@ KERNEL_INCOMPATIVEL = "KERNEL_INCOMPATIVEL"
 RELOGIO_REGRESSIVO = "RELOGIO_REGRESSIVO"
 REVOGACAO_EXPIRADA = "REVOGACAO_EXPIRADA"
 MANIFESTO_EXPIRADO = "MANIFESTO_EXPIRADO"
+VALIDADE_EXCESSIVA = "VALIDADE_EXCESSIVA"
+
+# Prazo máximo de validade que a política aceita (expira_em - agora); 90 dias nos testes e no benchmark.
+VALIDADE_MAXIMA_PADRAO = 90 * 86400
 COMPONENTE_NAO_AUTORIZADO = "COMPONENTE_NAO_AUTORIZADO"
 NOME_MODULO_NAO_AUTORIZADO = "NOME_MODULO_NAO_AUTORIZADO"
 PERMISSAO_NEGADA = "PERMISSAO_NEGADA"
@@ -192,6 +196,7 @@ def _ler_lista_nomes(bruto: bytes, pos: int, quantidade: int, permitir_vazia: bo
 class Politica:
     conjunto: int
     chave_revogacao: bytes
+    validade_maxima: int = 0
     nomes_principais: FrozenSet[str] = field(default_factory=frozenset)
     chave_autoridade: Optional[bytes] = None
     autoriza_arvore: bool = False
@@ -211,10 +216,12 @@ def ler_politica(bruto: bytes, arvore: int, autoridade_pedida: int, componente: 
         return None
     chave_bytes = CONJUNTOS[bruto[5]][0]
     i = 6
-    if len(bruto) < i + chave_bytes + 4:
+    if len(bruto) < i + chave_bytes + 8 + 4:
         return None
-    pol = Politica(bruto[5], bruto[i:i + chave_bytes])
-    i += chave_bytes
+    pol = Politica(bruto[5], bruto[i:i + chave_bytes], u64(bruto, i + chave_bytes))
+    if pol.validade_maxima == 0:
+        return None
+    i += chave_bytes + 8
     num_principais = u32(bruto, i)
     i += 4
     lido = _ler_lista_nomes(bruto, i, num_principais, True)
@@ -458,7 +465,7 @@ def autenticar(pol: Politica, kernel: bytes, kernel_assinado: bytes, objeto: byt
 
 
 def conferir_frescor_e_versao(est: Estado, aceito: Optional[bytes], agora: int, expira_em: int,
-                              versao: int, resumo: bytes, sem: FrozenSet[str]) -> str:
+                              validade_maxima: int, versao: int, resumo: bytes, sem: FrozenSet[str]) -> str:
     """R3: relógio monotônico, frescor temporal (revogação e manifesto) e versão da árvore."""
     if "R3" in sem:
         return OK
@@ -468,6 +475,8 @@ def conferir_frescor_e_versao(est: Estado, aceito: Optional[bytes], agora: int, 
         return REVOGACAO_EXPIRADA
     if agora > expira_em:
         return MANIFESTO_EXPIRADO
+    if expira_em - agora > validade_maxima:
+        return VALIDADE_EXCESSIVA
     if aceito is not None:
         anterior = u64(aceito, 4)
         if versao < anterior or (versao == anterior and resumo != aceito[12:44]):
@@ -476,7 +485,7 @@ def conferir_frescor_e_versao(est: Estado, aceito: Optional[bytes], agora: int, 
 
 
 def conferir_revogacao_e_admissao(pol: Politica, est: Estado, modulo: bytes, componente: int,
-                                  geracao: int, permissoes: int, contexto_carga: int,
+                                  geracao: int, permissoes: int, contexto_carga: int, arquivo: bytes,
                                   sem: FrozenSet[str], *, sem_nome_elf: bool = False) -> str:
     """R6 (geração mínima) e R7 (metadados ELF, componente, nome e máscara de admissão)."""
     if "R6" not in sem and geracao < est.revogacao.geracoes.valor(componente):
@@ -486,6 +495,9 @@ def conferir_revogacao_e_admissao(pol: Politica, est: Estado, modulo: bytes, com
     elf = ler_metadados_elf(modulo)
     if elf is None:
         return FORMATO_INVALIDO
+    # O depmod escolhe o módulo pelo nome do arquivo: ele tem de ser o nome do ELF.
+    if not sem_nome_elf and nome_do_arquivo(arquivo) != elf.nome:
+        return NOME_MODULO_NAO_AUTORIZADO
     if not pol.autoriza_componente:
         return COMPONENTE_NAO_AUTORIZADO
     if not sem_nome_elf and elf.nome not in pol.nomes_autorizados:
@@ -503,7 +515,7 @@ def conferir_revogacao_e_admissao(pol: Politica, est: Estado, modulo: bytes, com
 
     if permissoes & ~pol.permissoes_autorizadas:
         return PERMISSAO_NEGADA
-    if (exigidas & ~permissoes) or (exigidas & ~pol.permissoes_autorizadas):
+    if exigidas & ~permissoes:
         return PERMISSAO_NEGADA
     return OK
 
@@ -517,7 +529,7 @@ def verificar_complementar(politica: bytes, estado: bytes, kernel: bytes, manife
                            agora: int, contexto_carga: int = 0, *,
                            valida: Verificador, enderecos: bool = False,
                            sem: FrozenSet[str] = frozenset(), folha: str = "complementar",
-                           sem_nome_elf: bool = False) -> Decisao:
+                           sem_nome_elf: bool = False, arquivo: bytes) -> Decisao:
     """Rota complementar, na ordem exata da especificação: R2 → R3 → R4 → R5 → R6 → R7 → R8."""
     if agora <= 0 or (contexto_carga & ~CTX_MASCARA_CONHECIDA):
         return Decisao(FORMATO_INVALIDO)
@@ -540,12 +552,13 @@ def verificar_complementar(politica: bytes, estado: bytes, kernel: bytes, manife
 
     decisao = Decisao(OK, m.raiz, m.autoridade)
     resumo = sha256(manifesto[:MANIFESTO_BYTES])
-    decisao.motivo = conferir_frescor_e_versao(est, aceito, agora, m.expira_em, m.versao, resumo, sem)
+    decisao.motivo = conferir_frescor_e_versao(est, aceito, agora, m.expira_em, pol.validade_maxima,
+                                               m.versao, resumo, sem)
     if decisao.motivo == OK:
         decisao.motivo = caminho(m, componente, geracao, modulo, prova, enderecos, sem, folha)
     if decisao.motivo == OK:
         decisao.motivo = conferir_revogacao_e_admissao(
-            pol, est, modulo, componente, geracao, m.permissoes, contexto_carga, sem,
+            pol, est, modulo, componente, geracao, m.permissoes, contexto_carga, arquivo, sem,
             sem_nome_elf=sem_nome_elf,
         )
     if decisao.motivo == OK and (not conferida or agora > est.ultimo_tempo):
@@ -580,7 +593,8 @@ def registrar_manifesto(politica: bytes, estado: bytes, kernel: bytes, manifesto
 
     decisao = Decisao(OK, m.raiz, m.autoridade)
     resumo = sha256(manifesto[:MANIFESTO_BYTES])
-    decisao.motivo = conferir_frescor_e_versao(est, aceito, agora, m.expira_em, m.versao, resumo, sem)
+    decisao.motivo = conferir_frescor_e_versao(est, aceito, agora, m.expira_em, pol.validade_maxima,
+                                               m.versao, resumo, sem)
     if decisao.motivo == OK and "R4" not in sem and (m.folhas == 0 or m.niveis != profundidade(m.folhas)):
         decisao.motivo = FORMATO_INVALIDO
     if decisao.motivo == OK and (not conferida or agora > est.ultimo_tempo):
@@ -592,7 +606,8 @@ def registrar_manifesto(politica: bytes, estado: bytes, kernel: bytes, manifesto
 
 def verificar_modulo_assinado(politica: bytes, estado: bytes, kernel: bytes, declaracao: bytes,
                               modulo: bytes, agora: int, contexto_carga: int = 0, *,
-                              valida: Verificador, sem: FrozenSet[str] = frozenset()) -> Decisao:
+                              valida: Verificador, sem: FrozenSet[str] = frozenset(),
+                              arquivo: bytes) -> Decisao:
     """Linha de base: uma declaração assinada por módulo, com as mesmas regras R2, R3, R5, R6, R7 e R8."""
     if agora <= 0 or (contexto_carga & ~CTX_MASCARA_CONHECIDA):
         return Decisao(FORMATO_INVALIDO)
@@ -610,14 +625,15 @@ def verificar_modulo_assinado(politica: bytes, estado: bytes, kernel: bytes, dec
     decisao = Decisao(OK, None, d.autoridade)
     resumo = sha256(declaracao[:DECLARACAO_PACOTE_BYTES])
     aceito = est.versoes.buscar(d.pacote)
-    decisao.motivo = conferir_frescor_e_versao(est, aceito, agora, d.expira_em, d.versao, resumo, sem)
+    decisao.motivo = conferir_frescor_e_versao(est, aceito, agora, d.expira_em, pol.validade_maxima,
+                                               d.versao, resumo, sem)
     if decisao.motivo != OK:
         return decisao
     if "R5" not in sem and sha256(modulo) != d.hash_modulo:
         decisao.motivo = ENOKEY
         return decisao
     decisao.motivo = conferir_revogacao_e_admissao(
-        pol, est, modulo, d.componente, d.geracao, d.permissoes, contexto_carga, sem,
+        pol, est, modulo, d.componente, d.geracao, d.permissoes, contexto_carga, arquivo, sem,
     )
     if decisao.motivo == OK and (aceito is None or d.versao > u64(aceito, 4) or agora > est.ultimo_tempo):
         decisao.estado_novo = montar_estado(
@@ -639,6 +655,8 @@ def iniciar_estado(politica: bytes, tabela: bytes, agora: int, *, valida: Verifi
         return Decisao(ASSINATURA_INVALIDA)
     if agora > rev.expira_em:
         return Decisao(REVOGACAO_EXPIRADA)
+    if rev.expira_em - agora > pol.validade_maxima:
+        return Decisao(VALIDADE_EXCESSIVA)
     return Decisao(OK, estado_novo=montar_estado(agora, tabela, Registros(), None))
 
 
@@ -659,6 +677,8 @@ def atualizar_revogacao(politica: bytes, estado: bytes, tabela: bytes, agora: in
         return Decisao(RELOGIO_REGRESSIVO)
     if agora > nova.expira_em:
         return Decisao(REVOGACAO_EXPIRADA)
+    if nova.expira_em - agora > pol.validade_maxima:
+        return Decisao(VALIDADE_EXCESSIVA)
     anterior = est.revogacao
     if nova.versao < anterior.versao:
         return Decisao(ROLLBACK)

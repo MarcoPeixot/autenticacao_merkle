@@ -117,8 +117,8 @@ static uint32_t profundidade(uint32_t folhas)
 /* R3: relógio monotônico, expiração da revogação e do manifesto e monotonicidade de versão. */
 static enum resultado_merkle conferir_frescor_e_versao(const struct estado_mrauth *estado,
                                                        const unsigned char *aceito, uint64_t agora,
-                                                       uint64_t expira_em, uint64_t versao,
-                                                       const unsigned char resumo[HASH_BYTES])
+                                                       uint64_t expira_em, uint64_t validade_maxima,
+                                                       uint64_t versao, const unsigned char resumo[HASH_BYTES])
 {
     if (agora < estado->ultimo_tempo)
         return MERKLE_RELOGIO_REGRESSIVO;
@@ -126,6 +126,8 @@ static enum resultado_merkle conferir_frescor_e_versao(const struct estado_mraut
         return MERKLE_REVOGACAO_EXPIRADA;
     if (agora > expira_em)
         return MERKLE_MANIFESTO_EXPIRADO;
+    if (expira_em - agora > validade_maxima)
+        return MERKLE_VALIDADE_EXCESSIVA;
     if (aceito) {
         uint64_t versao_anterior = ler_u64(aceito + 4);
         if (versao < versao_anterior)
@@ -154,7 +156,7 @@ static enum resultado_merkle conferir_revogacao_e_admissao(const struct politica
                                                            const struct estado_mrauth *estado,
                                                            struct bytes modulo, uint32_t componente,
                                                            uint64_t geracao, uint64_t permissoes,
-                                                           uint8_t contexto_carga)
+                                                           uint8_t contexto_carga, struct bytes nome_arquivo)
 {
     if (geracao < valor_registro(&estado->revogacao.geracoes, componente))
         return MERKLE_REVOGADO;
@@ -162,6 +164,12 @@ static enum resultado_merkle conferir_revogacao_e_admissao(const struct politica
     struct metadados_elf elf;
     if (!ler_metadados_elf(modulo, &elf))
         return MERKLE_FORMATO_INVALIDO;
+    /* O depmod escolhe o módulo pelo nome do arquivo: ele tem de ser o nome do ELF. */
+    char arquivo[NOME_MODULO_MAX + 1];
+    size_t tamanho_arquivo;
+    if (!nome_do_arquivo(nome_arquivo, arquivo, &tamanho_arquivo) || tamanho_arquivo != elf.tamanho_nome ||
+        memcmp(arquivo, elf.nome, tamanho_arquivo) != 0)
+        return MERKLE_NOME_MODULO_NAO_AUTORIZADO;
     if (!politica->autoriza_componente)
         return MERKLE_COMPONENTE_NAO_AUTORIZADO;
     if (!lista_nomes_contem(&politica->nomes_autorizados, elf.nome, elf.tamanho_nome))
@@ -179,7 +187,7 @@ static enum resultado_merkle conferir_revogacao_e_admissao(const struct politica
 
     if ((permissoes & ~politica->permissoes_autorizadas) != 0)
         return MERKLE_PERMISSAO_NEGADA;
-    if ((exigidas & ~permissoes) != 0 || (exigidas & ~politica->permissoes_autorizadas) != 0)
+    if ((exigidas & ~permissoes) != 0)
         return MERKLE_PERMISSAO_NEGADA;
     return MERKLE_OK;
 }
@@ -222,14 +230,15 @@ struct decisao_mrauth verificar_complementar(
         decisao.motivo = MERKLE_ERRO_CRIPTOGRAFICO;
         return decisao;
     }
-    decisao.motivo = conferir_frescor_e_versao(&estado, aceito, entrada->agora,
-                                               manifesto.expira_em, manifesto.versao, resumo);
+    decisao.motivo = conferir_frescor_e_versao(&estado, aceito, entrada->agora, manifesto.expira_em,
+                                               politica.validade_maxima, manifesto.versao, resumo);
     if (decisao.motivo == MERKLE_OK)
         decisao.motivo = conferir_caminho(&manifesto, entrada);
     if (decisao.motivo == MERKLE_OK)
         decisao.motivo = conferir_revogacao_e_admissao(&politica, &estado, entrada->modulo,
                                                        entrada->componente, entrada->geracao,
-                                                       manifesto.permissoes, entrada->contexto_carga);
+                                                       manifesto.permissoes, entrada->contexto_carga,
+                                                       entrada->nome_arquivo);
     const struct versao_aceita aceitar = { manifesto.arvore, manifesto.versao, resumo, comprovante };
     bool atualizar_estado = !conferida || entrada->agora > estado.ultimo_tempo;
     if (decisao.motivo == MERKLE_OK && atualizar_estado &&
@@ -276,8 +285,8 @@ struct decisao_mrauth registrar_manifesto(
         decisao.motivo = MERKLE_ERRO_CRIPTOGRAFICO;
         return decisao;
     }
-    decisao.motivo = conferir_frescor_e_versao(&estado, aceito, agora,
-                                               manifesto.expira_em, manifesto.versao, resumo);
+    decisao.motivo = conferir_frescor_e_versao(&estado, aceito, agora, manifesto.expira_em,
+                                               politica.validade_maxima, manifesto.versao, resumo);
     if (decisao.motivo == MERKLE_OK &&
         (manifesto.numero_folhas == 0 || manifesto.raiz.niveis != profundidade(manifesto.numero_folhas)))
         decisao.motivo = MERKLE_FORMATO_INVALIDO;
@@ -292,8 +301,8 @@ struct decisao_mrauth registrar_manifesto(
 
 struct decisao_mrauth verificar_modulo_assinado(
     struct bytes politica_bruta, struct bytes estado_bruto, const unsigned char *kernel,
-    struct bytes declaracao_bruta, struct bytes modulo, uint64_t agora, uint8_t contexto_carga,
-    struct buffer *estado_novo)
+    struct bytes declaracao_bruta, struct bytes modulo, struct bytes nome_arquivo, uint64_t agora,
+    uint8_t contexto_carga, struct buffer *estado_novo)
 {
     *estado_novo = (struct buffer){0};
     struct decisao_mrauth decisao = { .motivo = MERKLE_FORMATO_INVALIDO };
@@ -318,8 +327,8 @@ struct decisao_mrauth verificar_modulo_assinado(
         return decisao;
     }
     const unsigned char *aceito = buscar_registro(&estado.versoes, declaracao.pacote);
-    decisao.motivo = conferir_frescor_e_versao(&estado, aceito, agora,
-                                               declaracao.expira_em, declaracao.versao, resumo);
+    decisao.motivo = conferir_frescor_e_versao(&estado, aceito, agora, declaracao.expira_em,
+                                               politica.validade_maxima, declaracao.versao, resumo);
     if (decisao.motivo != MERKLE_OK)
         return decisao;
 
@@ -334,7 +343,7 @@ struct decisao_mrauth verificar_modulo_assinado(
 
     decisao.motivo = conferir_revogacao_e_admissao(&politica, &estado, modulo, declaracao.componente,
                                                    declaracao.geracao, declaracao.permissoes,
-                                                   contexto_carga);
+                                                   contexto_carga, nome_arquivo);
     const struct versao_aceita aceitar = { declaracao.pacote, declaracao.versao, resumo, NULL };
     bool atualizar_estado = !aceito || declaracao.versao > ler_u64(aceito + 4) || agora > estado.ultimo_tempo;
     if (decisao.motivo == MERKLE_OK && atualizar_estado &&
@@ -359,6 +368,8 @@ enum resultado_merkle iniciar_estado(
         return motivo;
     if (agora > revogacao.expira_em)
         return MERKLE_REVOGACAO_EXPIRADA;
+    if (revogacao.expira_em - agora > politica.validade_maxima)
+        return MERKLE_VALIDADE_EXCESSIVA;
 
     const struct registros vazio = { .largura = VERSAO_BYTES };
     return montar_estado(agora, tabela, &vazio, NULL, estado_novo) ? MERKLE_OK : MERKLE_ERRO_PERSISTENCIA;
@@ -385,6 +396,8 @@ enum resultado_merkle atualizar_revogacao(
         return MERKLE_RELOGIO_REGRESSIVO;
     if (agora > nova.expira_em)
         return MERKLE_REVOGACAO_EXPIRADA;
+    if (nova.expira_em - agora > politica.validade_maxima)
+        return MERKLE_VALIDADE_EXCESSIVA;
 
     const struct tabela_revogacao *anterior = &estado.revogacao;
     if (nova.versao < anterior->versao)
