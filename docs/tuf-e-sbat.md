@@ -38,6 +38,12 @@ RTC (problema clássico em sistemas embarcados e boot inicial tratado pelo Uptan
   a carga de módulos complementares é bloqueada (`REVOGACAO_EXPIRADA`) até a
   chegada de uma tabela renovada (que pode manter os mesmos mínimos com versão
   incrementada e novo `expira_em`).
+- **Teto de validade (`validade_maxima:u64` em `AMPO`):** quem assina escolhe
+  `expira_em`, e uma chave vazada poderia assinar uma tabela de revogação com
+  `expira_em` distante e congelar os mínimos por anos. Por isso o verificador
+  recusa com `VALIDADE_EXCESSIVA` manifesto, declaração ou tabela de revogação
+  com `expira_em > agora + validade_maxima`. Mesmo com a chave de revogação
+  vazada, cada tabela congela o verificador por no máximo `validade_maxima`.
 - **Operação `registrar` na instalação do pacote:** fecha imediatamente a janela
   entre a instalação do pacote complementar e o primeiro `modprobe`, gravando
   versão, resumo, comprovante ML-DSA e `ultimo_tempo` no estado (`R2 → R3 → R4 → R8`).
@@ -45,7 +51,7 @@ RTC (problema clássico em sistemas embarcados e boot inicial tratado pelo Uptan
 **Compromisso assumido e justificado:** a defesa contra congelamento exige uma
 fonte de tempo confiável (`I5`, ex.: RTC protegido/TPM ou tempo autenticado em
 rede). Em ambientes permanentemente desconectados (*air-gapped*), o operador
-configura janelas de validade mais longas ou renovação periódica offline — o
+configura `validade_maxima` mais longa ou renovação periódica offline — o
 mesmo compromisso inerente ao TUF e ao Uptane.
 
 ## Mapeamento contra os ataques do TUF (v1.0.37, seção 1.5.2)
@@ -54,7 +60,7 @@ mesmo compromisso inerente ao TUF e ao Uptane.
 | --- | --- | --- | --- |
 | Instalação arbitrária | Módulo que nenhuma autoridade autorizou (V1) | R2, R5 | Coberto |
 | Rollback | Manifesto ou tabela de revogação mais antigos (V3a, V3b) | R3, R6 | Coberto |
-| Congelamento indefinido | Reter manifestos ou tabelas novos além do prazo (V3c) | R3, R6 (`expira_em` + `ultimo_tempo` + `registrar`) | **Coberto** (sob I5) |
+| Congelamento indefinido | Reter manifestos ou tabelas novos além do prazo (V3c) | R3, R6 (`expira_em` + `validade_maxima` + `ultimo_tempo` + `registrar`) | **Coberto** (sob I5; com chave vazada, limitado a `validade_maxima`) |
 | Mix-and-match | Prova de outra árvore; manifesto de outro kernel | R5 (árvore na folha), R2 (`id_kernel` `AMKI`) | Coberto |
 | Software errado | Módulo de outro componente ou outro nome ELF (ex. `ext4` na NVIDIA) | R7 (`AMPO` v2 + `.modinfo`/`.gnu.linkonce.this_module`) | **Coberto** |
 | Comprometimento de chave | Autoridade complementar corrompida (`A2`) | R2, R7 (presa às árvores, componentes, nomes ELF e máscara pré-carga) | Parcial: sem limiar (*threshold*) |

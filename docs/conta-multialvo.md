@@ -5,8 +5,7 @@ do esquema de Merkle: (1) por que o ataque multi-alvo dentro de uma árvore não
 dá ganho e entre $k$ árvores dá ganho $k$ apenas na folha do patch; (2) os
 limites clássico e quântico de Hülsing, Rijneveld e Song (PKC 2016); e (3) o
 efeito dos ataques genéricos de segunda pré-imagem em mensagens longas
-(**Kelsey e Schneier, EUROCRYPT 2005**) quando os módulos `.ko` têm dezenas de
-megabytes.
+(**Kelsey e Schneier, EUROCRYPT 2005**) quando os módulos `.ko` são longos.
 
 ## 1. Alvo único intra-árvore e ganho $k$ entre árvores
 
@@ -53,15 +52,26 @@ encadeados intermediários da mensagem original (custo $\approx 2^{n - k + 1}$):
 
 $$W_{\text{clássico}}(n, k) \approx k \cdot 2^{n/2 + 1} + 2^{n - k + 1}$$
 
-Aplicando aos módulos reais do corpus Ubuntu 26.04 (`kernel 7.0.0-43-generic`):
+Aplicando ao corpus Ubuntu 26.04 (`kernel 7.0.0-43-generic`):
+`bench/dados/proveniencia.csv` registra o total de bytes `.ko` (descompactados)
+de cada pacote, não o tamanho de cada módulo. Nenhum módulo passa do total do
+próprio pacote, então o total é um teto para $L$ e, portanto, para $k$. O
+prefixo de 21 bytes da folha `0x03` e o padding não mudam a segunda casa
+decimal de $k$.
 
-| Tamanho do módulo `.ko` | Blocos SHA-256 ($L = \lceil (M+21)/64 \rceil$) | $k = \log_2 L$ | Custo clássico Kelsey–Schneier | Perda frente a $2^{256}$ |
-| --- | ---: | ---: | --- | ---: |
-| 64 KB (driver pequeno, ex. IPU6) | $\approx 1.024$ | $10{,}0$ | $\approx 2^{247}$ | $\approx 9$ bits |
-| 1 MB (módulo médio) | $\approx 16.384$ | $14{,}0$ | $\approx 2^{243}$ | $\approx 13$ bits |
-| 10,7 MB (OpenZFS, `zfs.ko`) | $\approx 175.000$ | $17{,}4$ | $\approx 2^{240}$ | $\approx 16$ bits |
-| 25,7 MB (pacote NVIDIA 580 Open) | $\approx 402.000$ | $18{,}6$ | $\approx 2^{238}$ | $\approx 18$ bits |
-| 32 MB (módulo único grande) | $524.288 = 2^{19}$ | $19{,}0$ | $\approx 2^{238}$ | $\approx 18$ bits |
+| Pacote complementar | Módulos | Bytes somados (teto do maior módulo) | $k \le \log_2(\text{bytes}/64)$ | Custo clássico $\ge 2^{256-k+1}$ | Perda máxima frente a $2^{256}$ |
+| --- | ---: | ---: | ---: | --- | ---: |
+| IPU6 | 14 | 809.428 | $13{,}63$ | $2^{243{,}4}$ | 12,6 bits |
+| OpenZFS | 2 | 10.711.260 | $17{,}35$ | $2^{239{,}6}$ | 16,4 bits |
+| NVIDIA 580 Open | 5 | 25.743.406 | $18{,}62$ | $2^{238{,}4}$ | 17,6 bits |
+
+O NVIDIA 580 Open é o maior pacote complementar, então nenhum módulo
+complementar do corpus passa de 25.743.406 bytes: $k \le 18{,}62$ e o custo
+clássico de Kelsey–Schneier na folha fica $\ge 2^{238{,}4}$. Cada total soma
+vários módulos (14, 2 e 5), então o maior módulo de cada pacote é menor que o
+total e o custo real é maior que o da tabela. Para a árvore principal, o arquivo
+só registra o total dos 6.901 módulos (682.949.451 bytes), que não dá um teto
+útil por módulo.
 
 **Implicações diretas para o esquema:**
 1. **Nós internos vs. folha:** nos nós internos (`0x02` de 65 B ou `0x04` de
@@ -69,18 +79,22 @@ Aplicando aos módulos reais do corpus Ubuntu 26.04 (`kernel 7.0.0-43-generic`):
    Kelsey–Schneier não se aplica e o custo permanece em $2^{256}$ clássico.
    A redução ocorre exclusivamente no **hash da folha** sobre o binário `.ko`
    completo.
-2. **Magnitude relativa:** em um módulo de ~32 MB, o efeito de mensagem longa
-   do próprio SHA-256 reduz a margem em ~18 bits ($2^{256} \to 2^{238}$), mais
-   de quatro vezes a perda de 4 bits que o multi-alvo entre 16 raízes causaria
-   na folha do patch ($2^{256} \to 2^{252}$). No caso quântico, a ligação aos
-   $2^k$ estados encadeados por busca de Grover reduz a etapa de busca de
-   $\Theta(2^{128})$ para $\Theta(2^{(256-k)/2}) \approx 2^{118,5}$ consultas
-   (além da construção de mensagens expansíveis).
-3. **Elo de colisão no estado:** além da folha, o resumo de manifesto (`R3`) e
-   o comprovante (`R2`) dependem de resistência a **colisão** de SHA-256
-   ($2^{128}$ clássico), que é o elo mais baixo do lado de hash — compatível
-   com ML-DSA-44 (categoria 2 do NIST) e ML-DSA-65 (categoria 3), e inferior à
-   categoria 5 (ML-DSA-87, 256 bits clássicos).
+2. **Magnitude relativa:** no teto do corpus (25.743.406 bytes), o efeito de
+   mensagem longa do próprio SHA-256 reduz a margem em até 17,6 bits
+   ($2^{256} \to 2^{238{,}4}$), mais de quatro vezes a perda de 4 bits que o
+   multi-alvo entre 16 raízes causaria na folha do patch ($2^{256} \to 2^{252}$).
+   No caso quântico, a ligação aos $2^k$ estados encadeados por busca de Grover
+   reduz a etapa de busca de $\Theta(2^{128})$ para $\Theta(2^{(256-k)/2})$,
+   que fica $\ge 2^{118{,}7}$ consultas com $k \le 18{,}62$ (além da construção
+   de mensagens expansíveis).
+3. **Elo de colisão:** além da folha, o resumo de manifesto (`R3`) e o
+   comprovante (`R2`) dependem de resistência a **colisão** de SHA-256
+   ($2^{128}$ clássico), assim como a própria árvore quando o adversário escolhe
+   os módulos que a autoridade honesta assina (Teorema 1 em
+   [`argumento-de-seguranca.md`](argumento-de-seguranca.md)). É o elo mais baixo
+   do lado de hash. A busca de colisão em SHA-256 define a categoria 2 do NIST:
+   o elo empata com o ML-DSA-44 (categoria 2) e fica abaixo do ML-DSA-65
+   (categoria 3) e do ML-DSA-87 (categoria 5).
 4. **Mitigação para folhas longas (trabalhos futuros):** trocar apenas o hash
    da folha por uma função *wide-pipe* ou esponja (SHA-3-256, SHAKE256 ou
    SHA-512/256) elimina o ataque de Kelsey–Schneier mantendo a prova de 32 bytes.
@@ -92,7 +106,7 @@ Aplicando aos módulos reais do corpus Ubuntu 26.04 (`kernel 7.0.0-43-generic`):
 A variante `0x04 ‖ árvore ‖ nível ‖ índice ‖ esquerdo ‖ direito` (74 bytes + 9
 bytes de padding = 83 bytes) ocupa os mesmos 2 blocos SHA-256 do nó `0x02`
 (65 + 9 = 74 bytes). Como confirmado no [`benchmark.md`](benchmark.md), sua
-razão mediana de tempo frente à variante padrão é $1{,}01\times$. Ela coloca os
+razão mediana de tempo frente à variante padrão é $1{,}00\times$. Ela coloca os
 nós internos diretamente no regime MM-SPR (função distinta por alvo), tornando
 a prova de segurança nos nós mais direta sem alterar o tamanho da prova — mas
 não altera o limite de Kelsey–Schneier na folha.

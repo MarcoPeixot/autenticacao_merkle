@@ -1,6 +1,6 @@
-"""Tabelas do benchmark, montadas só a partir dos dados brutos de ``bench/dados/``.
+"""Tabelas do benchmark da S2, montadas só a partir dos dados brutos de ``historico/s2/dados/``.
 
-Os dados saem de ``python3 -m tools.benchmark --gravar``. Daqui saem:
+Os dados saíram de ``python3 -m tools.benchmark --gravar`` no commit ``dde2323``. Daqui saem:
 
 1. o tempo de cada operação por configuração (mediana e intervalo interquartil);
 2. a comparação entre a variante padrão e a com endereços nos nós, no caminho
@@ -14,8 +14,8 @@ mediana do tempo por item.
 
 Uso, a partir da raiz do repositório:
 
-    python3 -m tools.tabelas_benchmark            # tabelas no terminal
-    python3 -m tools.tabelas_benchmark --gravar   # também grava docs/benchmark.md
+    python3 -m historico.s2.tabelas_s2            # tabelas no terminal
+    python3 -m historico.s2.tabelas_s2 --gravar   # também grava historico/s2/benchmark-s2.md
 """
 
 from __future__ import annotations
@@ -29,9 +29,9 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from tools.medir_ml_dsa import mediana_e_quartis
 
-RAIZ_DO_REPOSITORIO = Path(__file__).resolve().parent.parent
-DADOS = RAIZ_DO_REPOSITORIO / "bench" / "dados"
-SAIDA = RAIZ_DO_REPOSITORIO / "docs" / "benchmark.md"
+PASTA = Path(__file__).resolve().parent
+DADOS = PASTA / "dados"
+SAIDA = PASTA / "benchmark-s2.md"
 
 OPERACOES = {
     "principal": "Raiz principal",
@@ -197,8 +197,14 @@ def documento(dados: Dados) -> str:
     partes = [
         "# Benchmark do verificador em C",
         "",
-        "Gerado por `python3 -m tools.tabelas_benchmark --gravar`, só a partir dos dados brutos de `bench/dados/`, "
-        "que saem de `python3 -m tools.benchmark --gravar`. O método está em `bench/README.md`.",
+        "> **Desenho da S2, substituído na S3.** Estas tabelas dividem os módulos igualmente entre as árvores e "
+        "medem o verificador que conferia a assinatura do manifesto a cada módulo. O feedback da proposta descontou "
+        "meio ponto por isso. A comparação atual, com o kernel fixo e a linha de base justa, está em "
+        "[`docs/benchmark.md`](../../docs/benchmark.md). Estes números ficam como histórico.",
+        "",
+        "Gerado por `python3 -m historico.s2.tabelas_s2 --gravar`, só a partir dos dados brutos de "
+        "`historico/s2/dados/`, que saíram de `python3 -m tools.benchmark --gravar` no commit `dde2323`. "
+        "O método está no `bench/README.md` desse commit.",
         "",
         "Os tempos são por item, em µs: mediana das rodadas e, entre parênteses, o primeiro e o terceiro quartil. "
         "Os módulos são pequenos (dezenas de bytes), então o tempo é o do esquema, não o do hash do arquivo.",
@@ -243,12 +249,12 @@ def documento(dados: Dados) -> str:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Tabelas do benchmark a partir dos dados brutos.")
     parser.add_argument("--dados", type=Path, default=DADOS, help="pasta dos dados brutos")
-    parser.add_argument("--gravar", action="store_true", help="grava docs/benchmark.md")
+    parser.add_argument("--gravar", action="store_true", help="grava historico/s2/benchmark-s2.md")
     parser.add_argument("--saida", type=Path, default=SAIDA, help="arquivo das tabelas")
     args = parser.parse_args(argv)
 
     if not (args.dados / "verificador.csv").exists():
-        print(f"Sem dados brutos em {args.dados}. Rode: python3 -m tools.benchmark --gravar", file=sys.stderr)
+        print(f"Sem dados brutos em {args.dados}. Eles estão em historico/s2/dados/.", file=sys.stderr)
         return 1
     texto = documento(ler_dados(args.dados))
     print(texto)

@@ -9,7 +9,7 @@ arquivado em [`historico/s2/`](../historico/s2/).
 | `tamanhos-de-prova.csv` | Bytes de prova de Merkle por módulo | `python3 -m tools.tamanhos_de_prova --gravar` |
 | `conjuntos.csv` | Tamanhos binários da spec v2 (`AMMF`, `AMMS`, `AMPO` v2, `AMRV`, `AMES` v3) | `python3 -m tools.conjuntos --gravar` |
 | `medir.c` | Medidor em C ligado diretamente a `verifier/` | (código) |
-| `dados/grade-completa.csv` | 60 configurações (variante × ML-DSA × pacotes × módulos/pacote), 30 rodadas por rota | `tools.benchmark` |
+| `dados/grade-completa.csv` | 120 configurações (2 variantes × 3 ML-DSA × 5 contagens de pacotes × 4 de módulos/pacote), 30 rodadas por rota | `tools.benchmark` |
 | `dados/cargas-mistas.csv` | Cargas heterogêneas (`2+5`, `1+2+5+10`, `14+5+2`), 30 rodadas por rota | `tools.benchmark` |
 | `dados/pacotes-reais.csv` | Pacotes reais do Ubuntu 26.04 (IPU6, NVIDIA 580 Open, OpenZFS) | `tools.benchmark --dados-reais` |
 | `dados/proveniencia.csv` | URLs e SHA-256 dos `.deb` do corpus Ubuntu 26.04 | `tools.corpus_ubuntu` |
@@ -52,6 +52,10 @@ tail -n +2 /tmp/todos.csv >> bench/dados/pacotes-reais.csv
 python3 -m tools.tabelas_benchmark --gravar
 ```
 
-Para executar em hardware nativo **Linux `x86_64`** sem máquina local `x86_64`,
-o repositório inclui o workflow [`.github/workflows/benchmark-x86_64.yml`](../.github/workflows/benchmark-x86_64.yml),
-acionável manualmente via GitHub Actions (`ubuntu-latest` com container Debian 13).
+Para medir em **Linux `x86_64`** sem máquina local `x86_64`, o repositório
+inclui o workflow [`.github/workflows/benchmark-x86_64.yml`](../.github/workflows/benchmark-x86_64.yml),
+que roda numa VM `ubuntu-latest` do GitHub Actions, com container Debian 13.
+As medições de `dados/` saíram da [execução 48662554284](https://github.com/MarcoPeixot/autenticacao_merkle/actions/runs/48662554284)
+(commit `c677d04`, 10/12/2026): imagem `ubuntu-26.04`, 4 vCPUs, Intel Xeon
+Platinum 8573C. A VM muda a cada execução, e a seguinte, no mesmo workflow,
+caiu num AMD EPYC 9V74; compare só números da mesma execução.

@@ -30,7 +30,9 @@ do manifesto e o comprovante `SHA-256(conjunto || chave_pública || manifesto_co
   e sem ler o disco.
 - **I2, política local (`AMPO` v2):** provisionada por canal íntegro; o
   atacante não altera chaves, lista `nomes_principais`, listas de nomes ELF por
-  componente nem máscaras de admissão.
+  componente, máscaras de admissão nem `validade_maxima`, o teto de prazo do
+  esquema: o verificador recusa (`VALIDADE_EXCESSIVA`) manifesto, declaração ou
+  tabela de revogação com `expira_em > agora + validade_maxima`.
 - **I3, estado persistente (`AMES` v3):** reside em armazenamento protegido sob
   controle do dono, com leitura e atualização sob trava e renomeação atômica.
   O protótipo simula armazenamento protegido com um arquivo local travado.
@@ -53,7 +55,11 @@ do manifesto e o comprovante `SHA-256(conjunto || chave_pública || manifesto_co
   autoridade complementar, assina qualquer manifesto que desejar — inclusive
   tentando publicar módulos com nomes de outros componentes ou da árvore
   principal (como `ext4`).
-- **A3, corromper a autoridade de revogação.** Assina qualquer tabela `AMRV`.
+- **A3, corromper a autoridade de revogação.** Assina qualquer tabela `AMRV`,
+  mas não muda `validade_maxima` (I2) nem reduz gerações mínimas já aceitas.
+  Cada tabela que entrega congela o verificador por no máximo
+  `validade_maxima`; para ir além, precisa assinar e entregar outra tabela
+  dentro do prazo, o que é agir como a autoridade de revogação, não violação.
 - **A4, calcular hashes.** Faz consultas clássicas ou quânticas ao SHA-256.
 
 O atacante não altera I1, I2, I3 nem I5, e não corrompe a autoridade principal
@@ -78,6 +84,10 @@ corrompida (A2)**:
   `.gnu.linkonce.this_module`), ou seu nome canônico ELF não consta na lista de
   nomes autorizados para `(t, c)` (por exemplo, a autoridade da NVIDIA publica
   um módulo chamado `ext4`);
+- o nome canônico do arquivo que o carregador passa ao verificador (canonizado
+  como `path_to_modname` do kmod) difere do nome canônico ELF. Como o `depmod`
+  escolhe o módulo pelo nome do arquivo, sem esse vínculo um `updates/ext4.ko`
+  com nome interno autorizado sombrearia o `ext4`;
 - alguma permissão pedida no manifesto excede a máscara da política, ou algum
   gate de admissão exigido pelo contexto de carga (`CTX_LOCKDOWN`, `CTX_POS_BOOT`)
   ou pelos metadados ELF (`proprietário`, colisão com `nomes_principais`,
@@ -93,7 +103,8 @@ com autoridades complementares (A2) ou de revogação (A3) corrompidas**:
 - **V3c, congelamento (frescor temporal):** aceitar `m` ou atualizar tabela com
   `agora < ultimo_tempo` (retrocesso do relógio), ou quando `agora > tabela.expira_em`
   (tabela de revogação congelada além do prazo) ou `agora > manifesto.expira_em`
-  (manifesto congelado além do prazo).
+  (manifesto congelado além do prazo), ou aceitar manifesto, declaração ou
+  tabela com `expira_em > agora + validade_maxima` (prazo acima do teto).
 
 Uma autoridade corrompida que assina dentro dos próprios limites (árvore,
 componente, nomes ELF autorizados, máscara de admissão, versão válida e prazo
@@ -112,8 +123,8 @@ violação do verificador.
   autorizada a carregar código em ring 0 poderia declarar `license=GPL` no
   `.modinfo` de um binário arbitrário.
 - **Congelamento dentro da janela de validade e sistemas sem relógio:** o prazo
-  `expira_em` limita o congelamento à duração configurada (ex.: dias para a
-  tabela de revogação), não a zero. Máquinas permanentemente desconectadas
+  `expira_em` limita o congelamento à duração configurada (no máximo
+  `validade_maxima`; ex.: dias para a tabela de revogação), não a zero. Máquinas permanentemente desconectadas
   (*air-gapped*) exigem janelas maiores ou renovação offline, o mesmo compromisso
   documentado por TUF e Uptane.
 - **Reetiquetamento por autoridade corrompida:** uma autoridade complementar

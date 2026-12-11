@@ -1,8 +1,8 @@
 # Benchmark do verificador em C
 
-> **Desenho da S2, substituído na S3.** Estas tabelas dividem os módulos igualmente entre as árvores e medem o verificador que conferia a assinatura do manifesto a cada módulo. O feedback da proposta descontou meio ponto por isso. A comparação atual, com o kernel fixo e a linha de base justa, está em [`benchmark-s3.md`](benchmark-s3.md). Estes números ficam como histórico.
+> **Desenho da S2, substituído na S3.** Estas tabelas dividem os módulos igualmente entre as árvores e medem o verificador que conferia a assinatura do manifesto a cada módulo. O feedback da proposta descontou meio ponto por isso. A comparação atual, com o kernel fixo e a linha de base justa, está em [`docs/benchmark.md`](../../docs/benchmark.md). Estes números ficam como histórico.
 
-Gerado por `python3 -m tools.tabelas_benchmark --gravar`, só a partir dos dados brutos de `bench/dados/`, que saem de `python3 -m tools.benchmark --gravar`. O método está em `bench/README.md`.
+Gerado por `python3 -m historico.s2.tabelas_s2 --gravar`, só a partir dos dados brutos de `historico/s2/dados/`, que saíram de `python3 -m tools.benchmark --gravar` no commit `dde2323`. O método está no `bench/README.md` desse commit.
 
 Os tempos são por item, em µs: mediana das rodadas e, entre parênteses, o primeiro e o terceiro quartil. Os módulos são pequenos (dezenas de bytes), então o tempo é o do esquema, não o do hash do arquivo.
 

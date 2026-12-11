@@ -20,13 +20,14 @@ medição do ML-DSA. O repositório entra só para leitura e tudo é gerado no
 mais novo que achar (variável ``OPENSSL``, PATH ou Homebrew); serve para
 desenvolver, não para os números do artigo.
 
-Uso, a partir da raiz do repositório:
+Era ``tools/benchmark.py`` no commit ``dde2323``, que gerou ``historico/s2/dados/``.
+Depois dele, ``tools/conjuntos.py``, ``bench/medir.c`` e ``verifier/`` mudaram, então
+a medição só roda de novo naquele commit:
 
-    python3 -m tools.benchmark                         # resumo no terminal
-    python3 -m tools.benchmark --gravar                # também grava os dados brutos em bench/dados/
-    python3 -m tools.benchmark --local --rodadas 3 --modulos 128
+    git checkout dde2323
+    python3 -m tools.benchmark --gravar
 
-As tabelas saem dos dados brutos: ``python3 -m tools.tabelas_benchmark``.
+As tabelas saem dos dados brutos: ``python3 -m historico.s2.tabelas_s2``.
 """
 
 from __future__ import annotations
@@ -52,6 +53,8 @@ FONTES = ("merkle.c", "mrauth.c", "formatos.c", "arquivos.c")
 DADOS = RAIZ_DO_REPOSITORIO / "bench" / "dados"
 TRABALHO_LOCAL = RAIZ_DO_REPOSITORIO / "bench" / "build"
 RODADAS = 30
+CONJUNTOS = (128, 1024, 4096, 8192)  # módulos por conjunto na S2
+RAIZES = (1, 4, 16)
 
 OPERACOES = ("principal", "caminho_complementar", "manifesto", "complementar")
 
@@ -295,11 +298,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--trabalho", type=Path, default=TRABALHO_LOCAL, help="pasta para conjuntos e executáveis")
     parser.add_argument("--rodadas", type=int, default=RODADAS)
     parser.add_argument("--variantes", type=lambda t: t.split(","), default=list(conjuntos.VARIANTES))
-    parser.add_argument("--modulos", type=lista_de_inteiros, default=list(conjuntos.CONJUNTOS))
-    parser.add_argument("--raizes", type=lista_de_inteiros, default=list(conjuntos.RAIZES))
+    parser.add_argument("--modulos", type=lista_de_inteiros, default=list(CONJUNTOS))
+    parser.add_argument("--raizes", type=lista_de_inteiros, default=list(RAIZES))
     parser.add_argument("--ml-dsa", type=lista_de_inteiros, default=list(conjuntos.ML_DSA))
     args = parser.parse_args(argv)
     escolha = (args.variantes, args.modulos, args.raizes, args.ml_dsa)
+    if not hasattr(conjuntos, "gravar_arquivos"):
+        raise SystemExit("O gerador de conjuntos da S2 não existe mais. Meça no commit dde2323 (veja historico/s2/README.md).")
 
     if args.local:
         openssl = conjuntos.achar_openssl()
