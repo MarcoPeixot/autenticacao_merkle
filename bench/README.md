@@ -50,6 +50,9 @@ tail -n +2 /tmp/todos.csv >> bench/dados/pacotes-reais.csv
 
 # Regenerar docs/benchmark.md (tabelas)
 python3 -m tools.tabelas_benchmark --gravar
+
+# Regenerar docs/estatisticas-benchmark.md (IC, CV, modelo linear, rodada anterior)
+python3 -m tools.estatisticas_benchmark --gravar
 ```
 
 Para medir em **Linux `x86_64`** sem máquina local `x86_64`, o repositório
@@ -58,5 +61,6 @@ que roda numa VM `ubuntu-latest` do GitHub Actions, com container Debian 13.
 As medições de `dados/` saíram da [execução 48799965969](https://github.com/MarcoPeixot/autenticacao_merkle/actions/runs/48799965969)
 (commit `456e3a5`, 11/12/2026, já com as correções do verificador): imagem
 `ubuntu-26.04`, 4 vCPUs, AMD EPYC 9V45. A VM muda a cada execução (a de
-10/12 caiu num Intel Xeon Platinum 8573C, com tempos de 1,3 a 2,3 vezes maiores);
+10/12 caiu num Intel Xeon Platinum 8573C, com tempos de 1,3 a 2,3 vezes maiores,
+guardada em `dados/rodada-anterior/`);
 compare só números da mesma execução.

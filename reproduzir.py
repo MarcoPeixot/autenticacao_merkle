@@ -1,10 +1,12 @@
 """Roda tudo de uma vez: testes, teste de mutação, os dois experimentos,
-tabela de tamanhos, vetores de teste, conjuntos de teste e tabelas do benchmark.
+tabela de tamanhos, vetores de teste, conjuntos de teste, tabelas e estatísticas
+do benchmark.
 
     python3 reproduzir.py
 
 Os arquivos gerados em docs/, bench/ e vectors/ são regravados. Como nada é
-aleatório, eles têm de sair iguais aos que já estão no repositório.
+aleatório (o bootstrap usa semente fixa), eles têm de sair iguais aos que já
+estão no repositório.
 """
 
 import subprocess
@@ -25,6 +27,7 @@ PASSOS = [
     ("ataques às variantes", ["-m", "tools.variantes_varias_raizes", "--gravar"]),
     ("conjuntos de teste", ["-m", "tools.conjuntos", "--gravar"]),
     ("tabelas do benchmark", ["-m", "tools.tabelas_benchmark", "--gravar"]),
+    ("estatísticas do benchmark", ["-m", "tools.estatisticas_benchmark", "--gravar"]),
     ("levantamento do Ubuntu", ["-m", "tools.levantamento_ubuntu", "--gravar"]),
 ]
 
@@ -45,7 +48,7 @@ def main() -> int:
             print(execucao.stderr)
             return 1
         saida = (execucao.stdout.strip() or execucao.stderr.strip()).splitlines()
-        print(f"ok      {nome:24s} {duracao:5.1f}s   {saida[-1] if saida else ''}")
+        print(f"ok      {nome:26s} {duracao:5.1f}s   {saida[-1] if saida else ''}")
 
     print(f"\ntudo certo em {time.perf_counter() - inicio:.1f}s")
     return 0
