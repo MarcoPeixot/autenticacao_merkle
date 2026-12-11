@@ -30,7 +30,7 @@ jobs:
       - name: Medir ML-DSA (44/65/87) no Debian 13 x86_64
         run: python3 -m tools.medir_ml_dsa --gravar
 
-      - name: Rodar todas as 38 mutações do verificador em C no Debian 13 x86_64
+      - name: Rodar todas as mutações do verificador em C no Debian 13 x86_64
         run: python3 -m tools.mutar_verificador --gravar
 
       - name: Rodar grade completa e cargas mistas (spec v2, Debian 13 x86_64)

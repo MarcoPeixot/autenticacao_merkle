@@ -2,8 +2,7 @@
 
 Este guia consolida todo o material pronto (textos, lemas, jogos de segurança,
 tabelas com dispersão, referências e checklist) para levar ao artigo em LaTeX /
-Overleaf, coerente com o código e os dados deste repositório, exceto as quatro
-correções que ainda faltam na spec e no código (seção 7).
+Overleaf, coerente com o código e os dados deste repositório.
 
 ---
 
@@ -34,29 +33,36 @@ Pontos obrigatórios a atualizar na Introdução e em Trabalhos Relacionados
 
 1. **Atualizar a motivação para o 2º semestre de 2026:** além da cobertura do
    LWN (mar. 2025) e da v5 (mai. 2026), citar a palestra de Thomas Weißschuh na
-   **Linux Plumbers Conference (LPC) 2026** (Praga, 5–7 out. 2026, Build Systems
+   **Linux Plumbers Conference (LPC) 2026** (Praga, 7 out. 2026, Build Systems
    Microconference), *"The last step to secure reproducible distribution kernels:
-   Hash-based module integrity checking"*. Destacar:
-   - o dilema real das distribuições: Arch Linux usa chaves efêmeras (seguro,
-     porém não reproduzível), NixOS desabilita assinatura (reproduzível, porém
-     sem verificação) e Debian usa chave estática com reprodutibilidade não pública;
-   - os desafios debatidos em Praga: reordenação de Kbuild (`vmlinux` após
-     módulos), interação com IMA e eventual reuso de Merkle do `fs-verity`.
-2. **Como as distribuições assinam módulos hoje e o ganho no assinador:**
-   - **Debian:** `buildd` compila sem chaves; estágio isolado `linux-signed` /
-     Debusine assina via HSM.
-   - **Ubuntu:** `linux-restricted-modules` (NVIDIA, IPU6, ZFS) compila no
-     Launchpad e solicita assinaturas ao *Launchpad Signing Service* (`lp-signing`)
-     apoiado em HSM.
-   - **RHEL / Fedora:** servidores dedicados com `pesign`/Koji/HSM para pacotes
-     oficiais (`kmod-nvidia-open`) e `akmods`/MOK para compilação local.
-   - **Nosso ganho no assinador:** 1 operação ML-DSA no HSM sobre 106 bytes por
-     versão do pacote, em vez de $n$ assinaturas modificando cada `.ko`,
-     mantendo provas determinísticas verificáveis por qualquer rebuilder.
+   Hash-based module integrity checking"*, e o relato no LWN (J. Edge,
+   21/10/2026). Destacar:
+   - o conflito entre segurança da chave e build reproduzível: o Arch assina
+     com chave efêmera e perde a reprodutibilidade, o NixOS não assina módulos
+     e o Debian usa uma chave não pública com empacotamento mais trabalhoso;
+   - que, na LPC, Weißschuh sugeriu passar no boot uma árvore para módulos
+     compilados depois: é a lacuna que o MR-AUTH cobre;
+   - o que ficou em aberto: ordem do Kbuild (`vmlinux` depois dos módulos) e
+     interação com IMA.
+2. **Como as distribuições assinam módulos hoje e o ganho no assinador** (só
+   o que tem fonte em `docs/modulos-de-terceiros.md`):
+   - **Debian:** desde 2023 os módulos são assinados com uma chave criada no
+     build e descartada; a chave de Secure Boot assina só a imagem.
+   - **Ubuntu:** IPU6 e ZFS vêm de `linux-main-signed` e a NVIDIA de
+     `linux-restricted-signatures`; o serviço de assinatura do Launchpad
+     assina kernels e módulos com as chaves isoladas do resto do Launchpad.
+   - **RHEL:** os módulos abertos da NVIDIA vêm pré-compilados e assinados
+     pela Red Hat (`kmod-nvidia-open`).
+   - **DKMS e `akmods`:** o módulo é assinado na máquina com uma MOK local.
+   - **Nosso ganho no assinador:** na LPC, uma distribuição relatou que
+     assinar milhares de módulos no HSM deixava o build lento. O MR-AUTH
+     troca $n$ assinaturas por uma assinatura ML-DSA sobre o manifesto de 106
+     bytes por versão do pacote, com provas determinísticas que qualquer
+     rebuilder confere sem a chave.
 3. **Ataque de sombreamento via `depmod` (`ext4` pela autoridade NVIDIA):**
-   - Por padrão (`depmod.conf(5)`), `depmod` aplica `search updates built-in`
-     (ou `search updates extra built-in weak-updates`), dando **precedência** a
-     `updates/` e `extra/` sobre `kernel/` (`built-in`).
+   - O `depmod` indexa cada `.ko` pelo nome do arquivo (`path_to_modname`) e,
+     sem configuração, põe `updates/` antes de `built-in` (`depmod.d(5)`); a
+     distribuição pode acrescentar diretórios à diretiva `search`.
    - Sem vínculo entre componente e nome ELF, uma autoridade comprometida da
      NVIDIA publica `ext4.ko` na sua árvore e o verificador aceita; no boot ou
      `modprobe ext4`, o kernel carrega o `ext4.ko` malicioso em vez do módulo
@@ -281,7 +287,7 @@ falta levar ao `artigo.tex`.
 | Consistência de arredondamento (`0,9` vs. `0,94`), dispersão nas tabelas e remoção de SVGs | `tools/tabelas_benchmark.py`, `docs/benchmark.md`, `bench/dados/*.csv` | Concluído | No artigo, a fazer (tabelas com 2 casas e Q1–Q3; Figura 1 em `pgfplots`, seção 5) |
 | Repetir medições em hardware Linux `x86_64` | `bench/dados/*.csv`, `docs/benchmark.md`, `docs/ml-dsa.md`, `docs/comparacao-com-patch.md`, `docs/mutacoes-do-verificador.md` (Intel Xeon Platinum 8573C, Debian 13 `x86_64`) | Concluído | No artigo, a fazer (o `artigo.tex` ainda traz os números antigos) |
 | Substituir Seção 7 por Limitações e Conclusão no artigo | Seção 6 deste guia | Texto pronto neste guia | No artigo, a fazer |
-| Qualquer entrada `livepatch=` exige `ADM_LIVEPATCH` | `spec/README.md`, verificador em C, modelo em Python, testes | Docs de segurança atualizados; spec, código e testes a fazer | No artigo, a fazer |
-| `.modinfo` sem `\0` final recusada com `FORMATO_INVALIDO` | `spec/README.md`, verificador em C, modelo em Python, testes | Docs de segurança atualizados; spec, código e testes a fazer | No artigo, a fazer |
-| Nome do arquivo igual ao nome ELF (`path_to_modname` do kmod) | `spec/README.md`, verificador em C, modelo em Python, testes | Docs de segurança atualizados; spec, código e testes a fazer | No artigo, a fazer |
-| `validade_maxima` em `AMPO` e motivo `VALIDADE_EXCESSIVA` | `spec/README.md`, verificador em C, modelo em Python, testes | Docs de segurança atualizados; spec, código e testes a fazer | No artigo, a fazer |
+| Qualquer entrada `livepatch=` exige `ADM_LIVEPATCH` | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
+| `.modinfo` sem `\0` final recusada com `FORMATO_INVALIDO` | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
+| Nome do arquivo igual ao nome ELF (`path_to_modname` do kmod) | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
+| `validade_maxima` em `AMPO` e motivo `VALIDADE_EXCESSIVA` | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
