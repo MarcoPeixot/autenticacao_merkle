@@ -23,12 +23,17 @@ de Merkle complementares** que adiciona:
    canônicos de módulos extraídos diretamente das seções `.modinfo` e
    `.gnu.linkonce.this_module` do ELF `.ko`, barrando o sombreamento de módulos
    da árvore principal via `depmod` (como uma autoridade da NVIDIA tentando
-   publicar `ext4.ko`).
+   publicar `ext4.ko`). Como o `depmod` escolhe o módulo pelo nome do arquivo e
+   põe `updates/` na frente, o verificador também recebe esse nome e exige que,
+   canonizado como o kmod faz (`path_to_modname`), seja igual ao nome do ELF
+   (`NOME_MODULO_NAO_AUTORIZADO`). Entradas `alias=` da `.modinfo` ficam fora:
+   é uma limitação conhecida.
 2. **Máscara de admissão pré-carga:** reconhece que módulos `.ko` carregados
    executam em ring 0 sem confinamento pós-carga e define 6 gates concretos
    verificados *antes* da execução (`ADM_CARGA_NORMAL`, `ADM_CARGA_LOCKDOWN`,
    `ADM_CARGA_POS_BOOT`, `ADM_MODULO_PROPRIETARIO`, `ADM_SUBSTITUIR_PRINCIPAL`
-   e `ADM_LIVEPATCH`).
+   e `ADM_LIVEPATCH`). Qualquer entrada `livepatch=` exige `ADM_LIVEPATCH`, e
+   `.modinfo` que não termina em `\0` é recusada.
 3. **Vínculo não circular ao kernel em execução (`AMKI`):** substitui o hash da
    imagem em disco por `SHA-256("AMKI" || 0x01 || vermagic || vmlinux_build_id || níveis_principal || raiz_principal)`,
    calculável diretamente a partir da memória somente leitura do kernel em
@@ -37,6 +42,10 @@ de Merkle complementares** que adiciona:
    manifestos (`AMMF`) e tabelas de revogação (`AMRV`) carregam `expira_em`, o
    estado (`AMES` v3) mantém `ultimo_tempo` monotônico, e a operação `registrar`
    permite gravar a versão e o comprovante ML-DSA já na instalação do pacote.
+   A política (`AMPO`) traz `validade_maxima`: manifesto, declaração ou tabela
+   com `expira_em` além de `agora + validade_maxima` é recusado
+   (`VALIDADE_EXCESSIVA`). Isso limita o congelamento mesmo com a chave de
+   revogação vazada.
 5. **Ganho no lado de quem assina e amortização em pacotes multimódulo:** uma
    única assinatura ML-DSA no HSM da distribuição por versão do pacote (em vez
    de uma assinatura por `.ko`), com provas determinísticas reproduzíveis e
@@ -64,22 +73,22 @@ As regras são numeradas na exata ordem de aplicação ([`spec/README.md`](spec/
 | Evidência | Resultado | Referência |
 | --- | --- | --- |
 | Compatibilidade com patch v5 | 76/76 raízes e 23.154/23.154 provas idênticas byte a byte; 100/100 vetores | [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) |
-| Teste diferencial C × Python | 100 vetores de raiz única + 126 passos de várias raízes (18 motivos, 5 comandos, ML-DSA-44/65/87, 2 compilações) com decisão, estado e contagem ML-DSA idênticos | [`vectors/varias-raizes.json`](vectors/varias-raizes.json) |
-| Testes integrados do C (ASan/UBSan) | 413 checagens (incluindo ataque `ext4`, divergência `this_module`, 6 bits de admissão, `registrar`, expiração e equivalência pareada) | [`tools/testar_mrauth.py`](tools/testar_mrauth.py) |
-| Mutações do verificador em C | **37 de 38 acusadas** (32 deixam ataque passar, 5 defesa em profundidade); única sobrevivente (`zero folhas`) é redundante por profundidade/posição | [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md) |
-| Ataques contra variantes | Versão completa recusa **16 de 16** ataques; extensão mínima deixa passar 8; desligar R4 não deixa passar nenhum (coberto por R5) | [`docs/variantes-varias-raizes.md`](docs/variantes-varias-raizes.md) |
-| Multi-alvo e Kelsey–Schneier | 1 alvo útil intra-árvore; ganho $k$ entre árvores no patch eliminado por `árvore` na folha `0x03`; módulos de ~32 MB perdem ~18 bits na folha SHA-256 ($2^{238}$ clássico) | [`docs/conta-multialvo.md`](docs/conta-multialvo.md) |
+| Teste diferencial C × Python | 100 vetores de raiz única + 176 passos de várias raízes (19 motivos, 5 comandos, ML-DSA-44/65/87, 2 compilações) com decisão, estado e contagem ML-DSA idênticos | [`vectors/varias-raizes.json`](vectors/varias-raizes.json) |
+| Testes integrados do C (ASan/UBSan) | 444 checagens (incluindo o ataque `ext4` pelo nome do ELF e pelo nome do arquivo, divergência `this_module`, `livepatch=` com qualquer valor, `.modinfo` sem `\0` final, 6 bits de admissão, `registrar`, expiração, validade máxima e equivalência pareada) | [`tools/testar_mrauth.py`](tools/testar_mrauth.py) |
+| Mutações do verificador em C | **57 de 58 acusadas** (41 deixam ataque passar, 16 defesa em profundidade); única sobrevivente (`zero folhas`) é redundante por profundidade/posição | [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md) |
+| Ataques contra variantes | Versão completa recusa **17 de 17** ataques; extensão mínima deixa passar 9; desligar R4 não deixa passar nenhum (coberto por R5) | [`docs/variantes-varias-raizes.md`](docs/variantes-varias-raizes.md) |
+| Multi-alvo e Kelsey–Schneier | 1 alvo útil intra-árvore; ganho $k$ entre árvores no patch eliminado por `árvore` na folha `0x03`; nenhum módulo do corpus passa de 25,7 MB (o pacote NVIDIA inteiro), então a folha SHA-256 perde até 17,6 bits por Kelsey–Schneier ($\ge 2^{238,4}$ clássico) | [`docs/conta-multialvo.md`](docs/conta-multialvo.md) |
 
 ### Benchmark pareado (manifesto por pacote × assinatura por módulo)
 
-Medido em **Linux `x86_64` nativo** (Intel Xeon Platinum 8573C, container Debian GNU/Linux 13 *trixie*, GCC 14.2.0, OpenSSL 3.5.10 — mesmo ambiente usado em [`docs/ml-dsa.md`](docs/ml-dsa.md), [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) e [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md)). Com árvore principal fixa (4.230 módulos) e regras idênticas R2–R8 nas duas rotas (spec v2, 30 rodadas por rota; tabelas completas com mediana e Q1–Q3 em [`docs/benchmark.md`](docs/benchmark.md)):
+Medido numa **VM `ubuntu-latest` do GitHub Actions** ([execução 48662554284](https://github.com/MarcoPeixot/autenticacao_merkle/actions/runs/48662554284): 4 vCPUs, Intel Xeon Platinum 8573C, `x86_64`), em container Debian GNU/Linux 13 *trixie*, com GCC 14.2.0 e OpenSSL 3.5.10 (mesmo ambiente usado em [`docs/ml-dsa.md`](docs/ml-dsa.md), [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) e [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md)). Com árvore principal fixa (4.230 módulos) e regras idênticas R2–R8 nas duas rotas (spec v2, 30 rodadas por rota; tempos como mediana (Q1–Q3); tabelas completas em [`docs/benchmark.md`](docs/benchmark.md)):
 
-| Módulos/pacote | ML-DSA-44 bytes (pacote / módulo, razão) | ML-DSA-44 tempo em 16 pacotes (ms, razão) | ML-DSA-87 bytes (pacote / módulo, razão) | ML-DSA-87 tempo em 16 pacotes (ms, razão) |
+| Módulos/pacote | ML-DSA-44 bytes (pacote / módulo, razão) | ML-DSA-44 tempo em 16 pacotes (ms, pacote / módulo, razão) | ML-DSA-87 bytes (pacote / módulo, razão) | ML-DSA-87 tempo em 16 pacotes (ms, pacote / módulo, razão) |
 | ---: | ---: | ---: | ---: | ---: |
-| 1 | 2.562 / 2.565 B (`1,00`) | 1,99 / 1,94 (`0,98`) | 4.769 / 4.772 B (`1,00`) | 4,59 / 4,48 (`0,98`) |
-| 2 *(equilíbrio)* | 2.598 / 5.130 B (`1,97`) | 2,08 / 3,87 (`1,86`) | 4.805 / 9.544 B (`1,99`) | 4,71 / 8,99 (`1,91`) |
-| 5 | 3.026 / 12.825 B (`4,24`) | 2,46 / 9,77 (`3,97`) | 5.233 / 23.860 B (`4,56`) | 5,21 / 22,52 (`4,32`) |
-| 10 | 3.846 / 25.650 B (`6,67`) | 3,29 / 19,72 (`6,00`) | 6.053 / 47.720 B (`7,88`) | 6,21 / 45,31 (`7,30`) |
+| 1 | 2.562 / 2.565 B (`1,00`) | 1,99 (1,98–1,99) / 1,94 (1,93–1,94) (`0,98`) | 4.769 / 4.772 B (`1,00`) | 4,59 (4,57–4,62) / 4,48 (4,47–4,49) (`0,98`) |
+| 2 *(equilíbrio)* | 2.598 / 5.130 B (`1,97`) | 2,08 (2,07–2,11) / 3,87 (3,86–3,88) (`1,86`) | 4.805 / 9.544 B (`1,99`) | 4,71 (4,70–4,74) / 8,99 (8,96–9,04) (`1,91`) |
+| 5 | 3.026 / 12.825 B (`4,24`) | 2,46 (2,45–2,47) / 9,77 (9,76–9,79) (`3,97`) | 5.233 / 23.860 B (`4,56`) | 5,21 (5,19–5,24) / 22,52 (22,48–22,60) (`4,32`) |
+| 10 | 3.846 / 25.650 B (`6,67`) | 3,29 (3,28–3,33) / 19,72 (19,67–19,81) (`6,00`) | 6.053 / 47.720 B (`7,88`) | 6,21 (6,20–6,24) / 45,31 (45,21–45,40) (`7,30`) |
 
 Nos pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, spec v2 em Debian 13 `x86_64`, ML-DSA-44, 6.901 módulos na árvore principal):
 - **IPU6** (14 módulos, 0,81 MB): 4.374 B vs. 35.910 B (`8,21×`); 3,98 (3,97–3,99) ms vs. 5,50 (5,48–5,52) ms (`1,38×`);
@@ -100,7 +109,7 @@ Nos pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, spec v2 em Debian 13 `x86
 | [`tools/`](tools/) | Scripts de benchmark, tabelas, mutações, testes diferenciais e corpus Ubuntu |
 | [`tests/`](tests/) | Suíte de testes unitários em Python |
 | [`historico/s2/`](historico/s2/README.md) | Desenho experimental antigo da S2 (divisão igual entre árvores), separado do desenho atual |
-| [`.github/workflows/benchmark-x86_64.yml`](.github/workflows/benchmark-x86_64.yml) | Workflow para coletar medições nativas em Linux `x86_64` |
+| [`.github/workflows/benchmark-x86_64.yml`](.github/workflows/benchmark-x86_64.yml) | Workflow que mede em Linux `x86_64` numa VM do GitHub Actions |
 
 ## Reproduzir
 
@@ -135,4 +144,4 @@ python3 -m tools.comparar_com_patch --gravar
 ### 3. Benchmark (incluindo x86_64)
 
 Ver [`bench/README.md`](bench/README.md) para os comandos da grade completa,
-cargas mistas, corpus real do Ubuntu 26.04 e execução nativa em Linux `x86_64`.
+cargas mistas, corpus real do Ubuntu 26.04 e execução em Linux `x86_64` no GitHub Actions.
