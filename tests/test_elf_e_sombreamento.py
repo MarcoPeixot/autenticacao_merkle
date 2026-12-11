@@ -66,6 +66,17 @@ class IdentificadorKernelAMKI(unittest.TestCase):
         self.assertNotEqual(base, calcular_id_kernel(vermagic, build_id, 12, raiz))
         self.assertNotEqual(base, calcular_id_kernel(vermagic, build_id, 13, hashlib.sha256(b"outra").digest()))
 
+    def test_valor_conhecido_montado_pela_especificacao(self):
+        # Bytes montados à mão a partir de spec/README.md, sem passar pelo modelo.
+        vermagic = b"7.0.0-43-generic SMP preempt mod_unload modversions "
+        build_id = bytes(range(20))
+        raiz = bytes([0xAB] * 32)
+        entrada = (b"AMKI" + b"\x01" + len(vermagic).to_bytes(2, "big") + vermagic
+                   + bytes([len(build_id)]) + build_id + (13).to_bytes(4, "big") + raiz)
+        esperado = "217cd796acadd313c9d25157a7c8308c79c472284196c3543bf1cbcc54679b96"
+        self.assertEqual(hashlib.sha256(entrada).hexdigest(), esperado)
+        self.assertEqual(calcular_id_kernel(vermagic, build_id, 13, raiz).hex(), esperado)
+
     def test_recusa_entradas_invalidas(self):
         raiz = bytes(32)
         with self.assertRaises(ValueError):

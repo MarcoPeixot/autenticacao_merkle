@@ -50,6 +50,13 @@ id_kernel = SHA-256(
 - `níveis_principal` e `raiz_principal`: profundidade e raiz de Merkle da árvore
   principal já embutidas em `vmlinux` pelo patch v5 antes da ligação final.
 
+Valor de conferência: com `vermagic` igual a
+`"7.0.0-43-generic SMP preempt mod_unload modversions "`, `build_id` igual aos
+bytes `00 01 … 13` (20 bytes), `níveis_principal = 13` e `raiz_principal` com
+32 bytes `ab`, o resultado é
+`217cd796acadd313c9d25157a7c8308c79c472284196c3543bf1cbcc54679b96`
+(`tests/test_elf_e_sombreamento.py`).
+
 ## Árvore e prova
 
 ```text
