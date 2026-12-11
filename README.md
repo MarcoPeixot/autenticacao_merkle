@@ -76,6 +76,7 @@ As regras são numeradas na exata ordem de aplicação ([`spec/README.md`](spec/
 | Teste diferencial C × Python | 100 vetores de raiz única + 176 passos de várias raízes (19 motivos, 5 comandos, ML-DSA-44/65/87, 2 compilações) com decisão, estado e contagem ML-DSA idênticos | [`vectors/varias-raizes.json`](vectors/varias-raizes.json) |
 | Testes integrados do C (ASan/UBSan) | 444 checagens (incluindo o ataque `ext4` pelo nome do ELF e pelo nome do arquivo, divergência `this_module`, `livepatch=` com qualquer valor, `.modinfo` sem `\0` final, 6 bits de admissão, `registrar`, expiração, validade máxima e equivalência pareada) | [`tools/testar_mrauth.py`](tools/testar_mrauth.py) |
 | Mutações do verificador em C | **57 de 58 acusadas** (41 deixam ataque passar, 16 defesa em profundidade); única sobrevivente (`zero folhas`) é redundante por profundidade/posição | [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md) |
+| Fuzzing do verificador em C | 4,0 horas de CPU (1.808 s em 8 processos), 1,5 bilhão de execuções no leitor de ELF e nas quatro operações do verificador, com libFuzzer, ASan e UBSan: nenhuma falha, estouro de memória ou tempo esgotado | [`docs/fuzzing.md`](docs/fuzzing.md) |
 | Ataques contra variantes | Versão completa recusa **17 de 17** ataques; extensão mínima deixa passar 9; desligar R4 não deixa passar nenhum (coberto por R5) | [`docs/variantes-varias-raizes.md`](docs/variantes-varias-raizes.md) |
 | Multi-alvo e Kelsey–Schneier | 1 alvo útil intra-árvore; ganho $k$ entre árvores no patch eliminado por `árvore` na folha `0x03`; nenhum módulo do corpus passa de 25,7 MB (o pacote NVIDIA inteiro), então a folha SHA-256 perde até 17,6 bits por Kelsey–Schneier ($\ge 2^{238,4}$ clássico) | [`docs/conta-multialvo.md`](docs/conta-multialvo.md) |
 
@@ -139,6 +140,7 @@ Ou no container Debian 13 via Docker (também executa ASan e comparação com o 
 python3 -m tools.testar_verificador
 python3 -m tools.mutar_verificador --gravar
 python3 -m tools.comparar_com_patch --gravar
+python3 -m tools.fuzzing --segundos 1800 --processos 8 --gravar
 ```
 
 ### 3. Benchmark (incluindo x86_64)
