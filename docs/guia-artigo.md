@@ -169,8 +169,8 @@ Pontos-chave que o orientador pediu para destacar no texto:
   raízes). Para os resumos de manifesto (`R3`) e comprovante (`R2`), e para a
   árvore quando o adversário escolhe os módulos que a autoridade assina, a
   hipótese correta é **colisão** ($2^{128}$ clássico), não segunda pré-imagem.
-- **Mutações (65/66) e Variantes (19/19):**
-  - Explicar explicitamente que a única mutação sobrevivente entre as 66 é
+- **Mutações (67/68) e Variantes (19/19):**
+  - Explicar explicitamente que a única mutação sobrevivente entre as 68 é
     retirar `numero_folhas == 0` em `R4`, pois `profundidade(0) == 1` e nenhum
     `uint32_t` satisfaz `posicao < 0` (redundância provada).
   - Explicar que desligar `R4` (antiga `R7`) nas variantes deixa passar **0**
@@ -310,7 +310,7 @@ falta levar ao `artigo.tex`.
 | `.modinfo` sem `\0` final recusada com `FORMATO_INVALIDO` | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
 | Nome do arquivo igual ao nome ELF (`path_to_modname` do kmod) | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
 | `validade_maxima` em `AMPO` e motivo `VALIDADE_EXCESSIVA` | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
-| Cobertura de `alias=` por padrões na política (`ALIAS_NAO_AUTORIZADO`) | `spec/README.md`, `AMPO` v3, verificador em C, modelo em Python, `docs/alias-e-modprobe.md`, vetores, variantes e 8 mutações | Concluído | No artigo, a fazer |
+| Cobertura de `alias=` por padrões na política (`ALIAS_NAO_AUTORIZADO`) | `spec/README.md`, `AMPO` v3, verificador em C, modelo em Python, `docs/alias-e-modprobe.md`, vetores, variantes e 10 mutações | Concluído | No artigo, a fazer |
 | Como a política chega íntegra | `spec/README.md` ("Como a política chega íntegra"), `docs/modelo-de-ameacas.md` | Descrito, não implementado | No artigo, a fazer |
 | Mecanizar o Lema 1 | `tools/mecanizar_lema1.py`, `docs/lema1-mecanizado.md` | Concluído para N de 1 a 32 | No artigo, a fazer |
 | Verificador no carregador do kernel, boot em hardware real | `README.md` ("Limites e trabalho futuro") | **Trabalho futuro** | No artigo, em trabalhos futuros |

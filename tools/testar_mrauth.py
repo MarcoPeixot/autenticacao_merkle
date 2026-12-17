@@ -242,7 +242,7 @@ def testar(executavel, formato, conjunto, pasta, completo):
 
     for nome, padroes in (
         ("padrao so com curinga", (b"*",)), ("padrao vazio", (b"",)), ("padrao com ?", (b"a?",)),
-        ("padrao com [", (b"a[b]",)), ("padrao com contrabarra", (b"a\\b",)),
+        ("padrao com [", (b"a[b]",)), ("padrao com ]", (b"a]",)), ("padrao com contrabarra", (b"a\\b",)),
         ("padrao com hifen", (b"nvidia-modeset",)), ("padrao com dois curingas", (b"a**",)),
         ("padrao com curinga no meio", (b"a*b",)), ("padroes fora de ordem", (b"b*", b"a*")),
         ("padroes repetidos", (b"a*", b"a*")),
@@ -385,6 +385,12 @@ def testar(executavel, formato, conjunto, pasta, completo):
          montar_modulo_elf("nvidia", licenca="GPL",
                            extra_modinfo=("alias=pci:v000010DEd*sv*sd*bc03sc00i00*", "alias=char-major-10-229"))),
         ("alias vazio", "ALIAS_NAO_AUTORIZADO", montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=",))),
+        ("alias sem igual, que o depmod le como vazio", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias",))),
+        ("alias com quebra de linha na cauda", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=pci:v000010DE\nalias fs-ext4 outro",))),
+        ("alias com espaco na cauda", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=pci:v000010DE x",))),
     ):
         man_rev, prova_rev, raiz_rev = caso.manifesto(versao=7, modulos=(modulo,), permissoes=ADM_CARGA_NORMAL)
         caso.verificar(nome, motivo, man_rev, prova_rev, raiz_rev, modulo=modulo, politica=pol_completa)

@@ -183,7 +183,7 @@ def ler_metadados_elf(modulo: bytes) -> Optional[MetadadosELF]:
         elif entrada.startswith(b"livepatch="):
             # Como check_modinfo_livepatch no kernel: basta a entrada existir, qualquer que seja o valor.
             eh_livepatch = True
-        elif entrada.startswith(b"alias="):
+        elif entrada == b"alias" or entrada.startswith(b"alias="):  # como o depmod: "alias" sem '=' é um alias vazio
             aliases.append(entrada[6:])
 
     nome_this: Optional[str] = None

@@ -210,12 +210,17 @@ autorização lista ao menos um nome de módulo permitido para aquele par
 
 Os padrões de alias dizem o que um módulo daquele par pode declarar em `alias=`.
 A lista pode ser vazia (o módulo então não pode ter nenhum `alias=`). Um padrão
-tem 1 a 255 bytes ASCII visíveis, sem `-` (o kmod normaliza `-` para `_`, então
-a política já escreve na forma normalizada), sem `?`, `[` nem `\`, e só pode ter
+tem 1 a 255 bytes ASCII visíveis, sem `-` (o kmod normaliza `-` em `_` fora de
+colchetes, e o padrão não tem colchetes, então a política já escreve na forma
+normalizada), sem `?`, `[`, `]` nem `\`, e só pode ter
 um `*`, no fim, depois de um prefixo que não seja vazio. Os padrões são ordenados
 em ordem lexicográfica estrita, sem duplicatas. Um padrão sem `*` cobre só o
 alias igual a ele; `prefixo*` cobre todo alias que comece por `prefixo`. A
-comparação normaliza `-` para `_` no alias. Como nenhum padrão tem curinga fora
+comparação normaliza `-` para `_` no alias. O alias também só pode ter bytes
+ASCII visíveis (`0x21..0x7E`): o depmod grava `alias <padrão> <módulo>` em
+`modules.alias`, e um espaço ou uma quebra de linha na cauda de um alias coberto
+por `prefixo*` injetaria outra linha para quem lê o texto. Uma entrada `alias`
+sem `=` é um alias vazio, como no depmod, e é recusada. Como nenhum padrão tem curinga fora
 do fim, um alias que repete os bytes do padrão os repete como literais, e tudo o
 que o alias casa começa com o padrão (ou é igual a ele, quando o padrão não
 termina em `*`). Um alias que o verificador não consegue provar coberto, por

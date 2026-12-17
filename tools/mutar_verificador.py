@@ -288,8 +288,17 @@ MUTACOES: Sequence[Mutacao] = (
     Mutacao(("R7",), "V2", "padrão de alias sem prefixo aceito na política", (
         ("verifier/formatos.c", "    if (prefixo == 0)\n        return false;\n    for (size_t i = 0; i < prefixo; i++) {", "    for (size_t i = 0; i < prefixo; i++) {"),
     )),
-    Mutacao(("R7",), "V2", "curingas '*', '?', '[' e '\\' aceitos dentro do padrão de alias", (
-        ("verifier/formatos.c", " || p[i] == '*' || p[i] == '?' || p[i] == '[' || p[i] == '\\\\'", ""),
+    Mutacao(("R7",), "V2", "curingas '*', '?', '[', ']' e '\\' aceitos dentro do padrão de alias", (
+        ("verifier/formatos.c",
+         " || p[i] == '*' || p[i] == '?' || p[i] == '[' || p[i] == ']' || p[i] == '\\\\' ||\n            p[i] == '-')",
+         " ||\n            p[i] == '-')"),
+    )),
+    Mutacao(("R7",), "V2", "byte fora de 0x21..0x7E na cauda do alias aceito", (
+        ("verifier/formatos.c", "        if (alias[k] < 0x21 || alias[k] > 0x7e)\n            return false;",
+         "        if (0)\n            return false;"),
+    )),
+    Mutacao(("R7",), "V2", "alias sem '=' ignorado", (
+        ("verifier/elf.c", "(n == 5 || modinfo.dados[inicio + 5] == '=')", "modinfo.dados[inicio + 5] == '='"),
     )),
     Mutacao(("R7",), "V2", "ordem dos padrões de alias não conferida", (
         ("verifier/formatos.c",

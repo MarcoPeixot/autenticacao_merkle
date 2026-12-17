@@ -194,12 +194,12 @@ def _ler_lista_nomes(bruto: bytes, pos: int, quantidade: int, permitir_vazia: bo
 
 
 def padrao_alias_valido(p: bytes) -> bool:
-    """1 a 255 bytes ASCII visíveis, sem '-' (forma normalizada do kmod), '?', '[' nem '\\'.
+    """1 a 255 bytes ASCII visíveis, sem '-' (forma normalizada do kmod), '?', '[', ']' nem '\\'.
 
     O único curinga é um '*' no fim, e o que vem antes dele não pode ser vazio."""
     prefixo = p[:-1] if p.endswith(b"*") else p
     return (1 <= len(p) <= 255 and len(prefixo) > 0
-            and all(0x21 <= b <= 0x7E and b not in b"*?[\\-" for b in prefixo))
+            and all(0x21 <= b <= 0x7E and b not in b"*?[]\\-" for b in prefixo))
 
 
 def _ler_lista_padroes(bruto: bytes, pos: int, quantidade: int) -> Optional[Tuple[Tuple[bytes, ...], int]]:
@@ -226,6 +226,10 @@ def alias_coberto(padroes: Sequence[bytes], alias: bytes) -> bool:
     são literais no alias (o fnmatch do kmod só tem curinga em '*', '?', '[' e '\\'), então tudo o que o
     alias casa começa com o padrão, ou é igual a ele quando o padrão não termina em '*'. O kmod normaliza
     '-' para '_' nos dois lados, então a comparação também normaliza."""
+    # O depmod grava "alias <padrão> <módulo>" em modules.alias: espaço ou quebra de linha na cauda do alias
+    # injetaria outra linha para quem lê o texto. Só passam os bytes que um padrão também pode ter.
+    if not all(0x21 <= b <= 0x7E for b in alias):
+        return False
     normal = alias.replace(b"-", b"_")
     return any(normal.startswith(p[:-1]) if p.endswith(b"*") else normal == p for p in padroes)
 

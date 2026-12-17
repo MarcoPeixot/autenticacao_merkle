@@ -279,8 +279,11 @@ bool proximo_alias(const struct metadados_elf *elf, size_t *posicao, struct byte
         size_t inicio = i;
         while (i < modinfo.tamanho && modinfo.dados[i] != '\0')
             i++;
-        if (i - inicio >= 6 && memcmp(modinfo.dados + inicio, "alias=", 6) == 0) {
-            *alias = (struct bytes){ modinfo.dados + inicio + 6, i - inicio - 6 };
+        size_t n = i - inicio;
+        /* Como o depmod: a chave é o que vem antes do primeiro '=', e "alias" sem '=' é um alias vazio. */
+        if (n >= 5 && memcmp(modinfo.dados + inicio, "alias", 5) == 0 && (n == 5 || modinfo.dados[inicio + 5] == '=')) {
+            size_t valor = n == 5 ? 5 : 6;
+            *alias = (struct bytes){ modinfo.dados + inicio + valor, n - valor };
             *posicao = i;
             return true;
         }

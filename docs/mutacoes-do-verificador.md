@@ -4,7 +4,7 @@ Gerado por `python3 -m tools.mutar_verificador --gravar` (no Debian 13 (Docker))
 
 A coluna "Sem a checagem" diz se o ataque do caso que mudou passa (o verificador aceita) ou se outra regra ainda o recusa, com o motivo que aparece na coluna da direita.
 
-65 de 66 mutações acusadas. Sem a checagem, o ataque passa em 47 e outra regra ainda recusa em 18.
+67 de 68 mutações acusadas. Sem a checagem, o ataque passa em 49 e outra regra ainda recusa em 18.
 
 | Regra | Violação | Checagem retirada | Sem a checagem | Primeiro caso que mudou |
 | --- | --- | --- | --- | --- |
@@ -54,7 +54,9 @@ A coluna "Sem a checagem" diz se o ataque do caso que mudou passa (o verificador
 | R7 | V2 | '*' do padrão entra na comparação do prefixo | outra regra recusa | `alias coberto pelo padrão do fabricante`: esperado OK, veio ALIAS_NAO_AUTORIZADO |
 | R7 | V2 | '-' do alias não normalizado para '_' | outra regra recusa | `alias coberto pelo padrão do fabricante`: esperado OK, veio ALIAS_NAO_AUTORIZADO |
 | R7 | V2 | padrão de alias sem prefixo aceito na política | o ataque passa | `politica com padrao so com curinga`: esperado FORMATO_INVALIDO, veio OK |
-| R7 | V2 | curingas '*', '?', '[' e '\' aceitos dentro do padrão de alias | o ataque passa | `politica com padrao com ?`: esperado FORMATO_INVALIDO, veio OK |
+| R7 | V2 | curingas '*', '?', '[', ']' e '\' aceitos dentro do padrão de alias | o ataque passa | `politica com padrao com ?`: esperado FORMATO_INVALIDO, veio OK |
+| R7 | V2 | byte fora de 0x21..0x7E na cauda do alias aceito | o ataque passa | `alias com quebra de linha na cauda`: esperado ALIAS_NAO_AUTORIZADO, veio OK |
+| R7 | V2 | alias sem '=' ignorado | o ataque passa | `alias sem igual, que o depmod le como vazio`: esperado ALIAS_NAO_AUTORIZADO, veio OK |
 | R7 | V2 | ordem dos padrões de alias não conferida | o ataque passa | `politica com padroes fora de ordem`: esperado FORMATO_INVALIDO, veio OK |
 | R7 | V2 | .modinfo sem \0 final aceita | outra regra recusa | `modinfo sem nul final`: esperado FORMATO_INVALIDO, veio NOME_MODULO_NAO_AUTORIZADO |
 | R7 | V2 | .modinfo duplicada aceita | outra regra recusa | `modinfo duplicada`: esperado FORMATO_INVALIDO, veio NOME_MODULO_NAO_AUTORIZADO |

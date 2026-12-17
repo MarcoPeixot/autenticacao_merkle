@@ -47,8 +47,8 @@ class MetadadosELF(unittest.TestCase):
 
     def test_le_todos_os_alias_na_ordem(self):
         meta = ler_metadados_elf(montar_modulo_elf(
-            "nvidia", extra_modinfo=("alias=pci:v000010DEd*", "alias=fs-ext4", "aliasx=nao", "alias=")))
-        self.assertEqual(meta.aliases, (b"pci:v000010DEd*", b"fs-ext4", b""))
+            "nvidia", extra_modinfo=("alias=pci:v000010DEd*", "alias=fs-ext4", "aliasx=nao", "alias=", "alias")))
+        self.assertEqual(meta.aliases, (b"pci:v000010DEd*", b"fs-ext4", b"", b""))
         self.assertEqual(ler_metadados_elf(montar_modulo_elf("nvidia")).aliases, ())
 
     def test_fallback_para_this_module_quando_modinfo_nao_tem_name(self):

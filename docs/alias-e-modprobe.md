@@ -14,7 +14,8 @@ de declaração da autoridade. A resposta é sim, e este documento mostra o cami
 1. **`depmod`** percorre a `.modinfo` de cada módulo e guarda os valores das chaves `alias` (em `depmod.c`, `if
    (streq(key, "alias")) array_append(&mod->alias_values, value)`). `output_aliases` escreve uma linha
    `alias <padrão> <módulo>` em `modules.alias`, e `output_aliases_bin` monta o índice `modules.alias.bin`,
-   com `alias_normalize` aplicado a cada padrão. A `MODULE_DEVICE_TABLE` e o `MODULE_ALIAS` viram `alias=`
+   com a normalização de `-` em `_` do kmod (fora de colchetes) aplicada a cada padrão. O libkmod só lê o
+   `.bin`; o texto serve a outros leitores, como o BusyBox. A `MODULE_DEVICE_TABLE` e o `MODULE_ALIAS` viram `alias=`
    na `.modinfo` pelo `modpost`, então os aliases de hardware (`pci:v000010DEd...`) e de sistema de arquivos
    (`fs-ext4`) passam pelo mesmo caminho.
 2. **`modprobe <nome>`** chama `kmod_module_new_from_lookup`, que tenta as fontes nesta ordem e **para na
@@ -48,8 +49,11 @@ A `AMPO` v3 dá a cada autorização `(árvore, componente)` uma lista de **padr
 qualquer uma que nenhum padrão cubra. Não há declaração da autoridade nesse caminho: a autoridade escolhe os
 bytes do módulo, e a política do dono diz quais aliases esses bytes podem ter.
 
-O padrão é `prefixo*` ou um texto exato, sem `-`, `?`, `[` nem `\`. O alias é coberto quando repete os bytes
-do padrão (depois de normalizar `-` em `_`, como o `kmod`) e, para um padrão exato, tem o mesmo tamanho. Como o
+O padrão é `prefixo*` ou um texto exato, sem `-`, `?`, `[`, `]` nem `\`. O alias é coberto quando repete os bytes
+do padrão (depois de normalizar `-` em `_`, como o `kmod`) e, para um padrão exato, tem o mesmo tamanho. O alias
+também só pode ter bytes visíveis (`0x21..0x7E`): como o depmod escreve `alias <padrão> <módulo>` cru em
+`modules.alias`, um espaço ou uma quebra de linha na cauda de um alias coberto por `prefixo*` injetaria outra linha
+para quem lê o texto. Uma entrada `alias` sem `=` é um alias vazio no depmod, e é recusada. Como o
 padrão não tem curinga fora do fim, os bytes repetidos são literais no alias, e tudo o que o alias casa começa
 com o padrão. A regra é conservadora: `pci:v*d*` não é provado coberto por `pci:v000010DE*` e é recusado.
 
@@ -59,17 +63,24 @@ por engano.
 
 ## O que foi testado
 
-- 5 passos novos de recusa nos vetores compartilhados (alias com nome de módulo do kernel, `fs-ext4`, outro
+- 6 passos novos de recusa nos vetores compartilhados (alias com nome de módulo do kernel, `fs-ext4`, outro
   fabricante, curinga antes do prefixo, um alias que estende um padrão exato, um bom e um ruim) e 1 de aceitação,
-  iguais no C e no Python.
+  iguais no C e no Python. Casos de bytes na cauda, de `alias` sem `=` e de padrões inválidos estão nos testes
+  integrados do C.
 - 2 ataques novos na matriz de variantes: a extensão mínima e a variante sem a `R7` aceitam os dois.
-- 8 mutações do C, todas acusadas (a regra tirada, só o primeiro alias conferido, padrão exato tratado como
+- 10 mutações do C, todas acusadas (a regra tirada, só o primeiro alias conferido, padrão exato tratado como
   prefixo, `*` entrando na comparação, `-` sem normalizar, padrão sem prefixo, curingas no meio do padrão, ordem
-  dos padrões).
-- 10 políticas inválidas que o leitor recusa em C.
+  dos padrões, bytes fora de `0x21..0x7E` na cauda, `alias` sem `=` ignorado).
+- 11 políticas inválidas que o leitor recusa em C.
+- Uma revisão independente do código de `alias=` (cobertura contra o `fnmatch`, limites no C, diferencial C × Python) não
+  achou furo explorável e levou a três ajustes: `]` fora dos padrões, bytes visíveis no alias e `alias` sem `=` lido
+  como vazio.
 
 ## O que continua aberto
 
+- **`modules.symbols`.** No `__kmod_module_new_from_lookup`, `modules.symbols` vem antes de `modules.alias`. Os símbolos
+  exportados por um módulo alimentam esse índice, e o kernel tem `symbol_request()`, que pede `symbol:<nome>`. É outro
+  caminho de um módulo escolher o que o `modprobe` carrega, e a `R7` não o cobre. Não conferi se o kernel alvo o usa.
 - O dono precisa escrever bons padrões. Um padrão largo demais (`*` é recusado, mas `p*` não) devolve a brecha
   para o prefixo `p`.
 - A cobertura é por prefixo: um alias com curinga no meio, como `pci:v000010DEd*sv*`, é aceito sob

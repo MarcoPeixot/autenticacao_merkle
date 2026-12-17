@@ -138,7 +138,7 @@ class Modelo(unittest.TestCase):
 
         self.assertIsNotNone(vr.ler_politica(politica(lista(b"nvidia_modeset", b"pci:v000010DE*")), 7, 1, 42))
         self.assertIsNotNone(vr.ler_politica(politica(lista()), 7, 1, 42))
-        for ruim in (b"*", b"", b"pci:v*d*", b"a?b", b"a[b]", b"a\\b", b"nvidia-modeset", b"a b", b"a**"):
+        for ruim in (b"*", b"", b"pci:v*d*", b"a?b", b"a[b]", b"a]", b"a\\b", b"nvidia-modeset", b"a b", b"a**"):
             with self.subTest(padrao=ruim):
                 self.assertIsNone(vr.ler_politica(politica(lista(ruim)), 7, 1, 42))
         self.assertIsNone(vr.ler_politica(politica(lista(b"b*", b"a*")), 7, 1, 42))  # fora de ordem
@@ -148,7 +148,8 @@ class Modelo(unittest.TestCase):
         padroes = (b"nvidia_modeset", b"pci:v000010DE*")
         sim = (b"pci:v000010DEd*sv*sd*bc03sc00i00*", b"pci:v000010DE", b"pci:v000010DEd[12]", b"nvidia-modeset")
         nao = (b"", b"ext4", b"fs-ext4", b"pci:v*d*", b"pci:v0000*", b"pci:v000010D?", b"nvidia_modeset*",
-               b"pci:v00008086d*", b"pci\\:v000010DE")
+               b"pci:v00008086d*", b"pci\\:v000010DE",
+               b"pci:v000010DE\nalias fs-ext4 x", b"pci:v000010DE x", b"pci:v000010DE\x80")
         for alias in sim:
             self.assertTrue(vr.alias_coberto(padroes, alias), alias)
         for alias in nao:

@@ -7,7 +7,7 @@ ordem de aplicação). Inclui: (1) jogos de segurança para V1, V2 e V3;
 (2) lemas sobre posição e busca multi-alvo; (3) revisão das hipóteses sobre
 ML-DSA (EUF-CMA vs. SUF-CMA) e SHA-256 (segunda pré-imagem em mensagens longas
 de Kelsey–Schneier vs. colisão); e (4) cobertura empírica por testes
-diferenciais, variantes e 66 mutações do verificador em C, e (5) o Lema 1 verificado para N de 1 a 32 por um provador SMT.
+diferenciais, variantes e 68 mutações do verificador em C, e (5) o Lema 1 verificado para N de 1 a 32 por um provador SMT.
 
 ## Violação, regras, hipóteses e cobertura de testes
 
@@ -296,7 +296,7 @@ alias `a` começa pelos bytes de `prefixo` (padrão `prefixo*`), esses bytes sã
 literais em `a`, e toda string que `a` casa começa por `prefixo`: o padrão a
 casa também. Se o padrão não termina em `*` e é igual a `a`, `a` não tem
 curinga e casa só ele mesmo. O `kmod` normaliza `-` para `_` nos dois lados, e
-a comparação faz o mesmo. A regra é conservadora: um alias com curinga antes do
+a comparação faz o mesmo. O alias também só pode ter bytes visíveis (`0x21..0x7E`), porque o `depmod` grava `alias <padrão> <módulo>` cru em `modules.alias` e uma quebra de linha na cauda de um alias coberto injetaria outra linha para quem lê o texto. A regra é conservadora: um alias com curinga antes do
 fim do prefixo (`pci:v*d*`) não é provado coberto e é recusado. Ela lê os
 `alias=` dos mesmos bytes `m` autenticados em `R5`, então não depende de
 declaração da autoridade. O que continua fora: `modprobe.d` (`alias` e
@@ -356,18 +356,18 @@ trava) e `I5` (relógio `agora` confiável):
 [`mutacoes-do-verificador.md`](mutacoes-do-verificador.md) remove uma checagem
 por vez do verificador em C e executa `make -C verifier test`:
 
-- **65 de 66 mutações foram acusadas** pelos testes: sem a checagem, o ataque
-  passa (decisão `OK` indevida) em **47** casos, e outra regra ainda recusa em
-  **18** casos (defesa em profundidade). Oito mutações são da cobertura de
+- **67 de 68 mutações foram acusadas** pelos testes: sem a checagem, o ataque
+  passa (decisão `OK` indevida) em **49** casos, e outra regra ainda recusa em
+  **18** casos (defesa em profundidade). Dez mutações são da cobertura de
   `alias=` (a checagem tirada, só o primeiro alias conferido, padrão exato
-  tratado como prefixo, `*` na comparação, `-` sem normalizar e três regras do
+  tratado como prefixo, `*` na comparação, `-` sem normalizar, bytes fora de `0x21..0x7E`, `alias` sem `=` e três regras do
   leitor dos padrões). Vinte cobrem o que a revisão do PR #8 achou sem teste: o bit de carga normal, o avanço do relógio
   com comprovante reaproveitado, o parser ELF (livepatch, `.modinfo` sem `\0`
   final ou duplicada, módulo sem licença, nome só em `this_module`), o nome do
   arquivo, a validade máxima, as bordas de expiração, a ordem e os bits
   reservados da política e a R4 do `registrar`;
 - **Qual condição sobreviveu e por que é redundante:** a única mutação
-  sobrevivente entre as 66 é retirar `manifesto->numero_folhas == 0` em
+  sobrevivente entre as 68 é retirar `manifesto->numero_folhas == 0` em
   `conferir_caminho` (`R4`). Ela é matematicamente redundante porque
   `profundidade(0)` devolve `1`: qualquer prova apresentada ou falha na
   profundidade declarada, ou falha na checagem de posição `posicao >= 0`
@@ -417,5 +417,5 @@ variantes que desligam uma regra de cada vez (`sem R2` a `sem R7`):
 | 10 | `.modinfo` sem `\0` final: o kernel lê `license=` com `strcmp`, que passaria do fim da seção | R7 | Resolvido no esquema: recusa com `FORMATO_INVALIDO` |
 | 11 | Sombreamento pelo nome do arquivo: o `depmod` escolhe o módulo pelo nome do arquivo e põe `updates/` na frente, então `updates/ext4.ko` com nome interno autorizado (`nvidia_x`) sombreava o `ext4` | R7 | Resolvido no esquema: o carregador passa o nome do arquivo, `R7` o canoniza como `path_to_modname` do kmod e exige igualdade com o nome ELF (`NOME_MODULO_NAO_AUTORIZADO`) |
 | 12 | `expira_em` sem teto: com a chave de revogação (`A3`), uma tabela com prazo distante congelava o verificador sem limite; sob `A2`, o mesmo valia para manifestos | R3, `iniciar`, `revogar` | Resolvido no esquema: `validade_maxima` em `AMPO`, logo depois da chave de revogação, e motivo `VALIDADE_EXCESSIVA`; o congelamento fica limitado a `validade_maxima` mesmo sob `A3` |
-| 13 | Entradas `alias=` do `.modinfo` fazem o `modprobe` carregar um módulo autorizado quando outro nome é pedido; o `modprobe` consulta `modules.alias` antes de `modules.builtin`, então o alias vence o nome de um módulo embutido | R7 | **Resolvido na spec v3:** `AMPO` v3 lista padrões de alias por componente e `R7` recusa com `ALIAS_NAO_AUTORIZADO` o `alias=` que nenhum padrão cobre (2 ataques na matriz de variantes, 8 mutações) |
+| 13 | Entradas `alias=` do `.modinfo` fazem o `modprobe` carregar um módulo autorizado quando outro nome é pedido; o `modprobe` consulta `modules.alias` antes de `modules.builtin`, então o alias vence o nome de um módulo embutido | R7 | **Resolvido na spec v3:** `AMPO` v3 lista padrões de alias por componente e `R7` recusa com `ALIAS_NAO_AUTORIZADO` o `alias=` que nenhum padrão cobre (2 ataques na matriz de variantes, 10 mutações) |
 | 14 | `registrar` não confere as permissões pedidas no manifesto | R7 (ausente em `registrar`) | Fora do modelo: só registra manifesto assinado pela própria autoridade da árvore; o pior efeito é avançar a versão e negar serviço, como no item 8 |

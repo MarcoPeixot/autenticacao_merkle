@@ -69,14 +69,15 @@ static bool ler_lista_nomes(struct bytes *resto, uint32_t quantidade, bool permi
 }
 
 /* Padrão de alias da política: 1 a 255 bytes ASCII visíveis, sem '-' (forma normalizada do kmod), sem
- * '?', '[' nem '\\'; o único curinga é um '*' no fim, e o que vem antes dele não pode ser vazio. */
+ * '?', '[', ']' nem '\\'; o único curinga é um '*' no fim, e o que vem antes dele não pode ser vazio. */
 static bool padrao_alias_valido(const unsigned char *p, size_t n)
 {
     size_t prefixo = (n != 0 && p[n - 1] == '*') ? n - 1 : n;
     if (prefixo == 0)
         return false;
     for (size_t i = 0; i < prefixo; i++) {
-        if (p[i] < 0x21 || p[i] > 0x7e || p[i] == '*' || p[i] == '?' || p[i] == '[' || p[i] == '\\' || p[i] == '-')
+        if (p[i] < 0x21 || p[i] > 0x7e || p[i] == '*' || p[i] == '?' || p[i] == '[' || p[i] == ']' || p[i] == '\\' ||
+            p[i] == '-')
             return false;
     }
     return true;
@@ -114,6 +115,13 @@ static unsigned char normalizar_alias(unsigned char c)
 
 bool padroes_cobrem_alias(const struct lista_padroes *lista, const unsigned char *alias, size_t tamanho)
 {
+    /* O depmod grava "alias <padrão> <módulo>" em modules.alias: espaço ou quebra de linha na cauda do alias
+     * injetaria outra linha para quem lê o texto. Só passam os bytes que um padrão também pode ter. */
+    for (size_t k = 0; k < tamanho; k++) {
+        if (alias[k] < 0x21 || alias[k] > 0x7e)
+            return false;
+    }
+
     /* Um padrão da política não tem curinga além do '*' final. Se o alias repete os bytes dele, esses bytes
      * são literais no alias (o fnmatch do kmod só tem curinga em '*', '?', '[' e '\\'), então tudo o que o
      * alias casa começa com o padrão, ou é igual a ele quando o padrão não termina em '*'. */
