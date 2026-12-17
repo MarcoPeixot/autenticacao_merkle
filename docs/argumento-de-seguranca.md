@@ -7,7 +7,7 @@ ordem de aplicação). Inclui: (1) jogos de segurança para V1, V2 e V3;
 (2) lemas sobre posição e busca multi-alvo; (3) revisão das hipóteses sobre
 ML-DSA (EUF-CMA vs. SUF-CMA) e SHA-256 (segunda pré-imagem em mensagens longas
 de Kelsey–Schneier vs. colisão); e (4) cobertura empírica por testes
-diferenciais, variantes e 58 mutações do verificador em C.
+diferenciais, variantes e 66 mutações do verificador em C, e (5) o Lema 1 verificado para N de 1 a 32 por um provador SMT.
 
 ## Violação, regras, hipóteses e cobertura de testes
 
@@ -19,7 +19,7 @@ diferenciais, variantes e 58 mutações do verificador em C.
 
 Na árvore principal (`R1`), os 100 vetores de `vectors/raiz-unica.json` produzem
 decisão idêntica no C, no Python e no código original do patch v5. Nas árvores
-complementares, os 176 passos de `vectors/varias-raizes.json` cobrem 19
+complementares, os 192 passos de `vectors/varias-raizes.json` cobrem 20
 motivos, entre eles `VALIDADE_EXCESSIVA` e `ESTADO_EXISTENTE`, que depende de
 `lstat` no arquivo de estado. Ficam de fora `ERRO_CRIPTOGRAFICO` e `ERRO_PERSISTENCIA`, que exigem
 falha do OpenSSL ou da gravação. Os passos cobrem também os 5 comandos
@@ -105,6 +105,11 @@ módulos grandes:
 ## Lemas estruturais sobre o esquema de Merkle
 
 ### Lema 1 (Invariância da posição)
+
+*Verificação mecânica:* o z3 confere a redução deste lema para N de 1 a 32 folhas,
+com o hash abstrato e a posição de 32 bits qualquer ([`docs/lema1-mecanizado.md`](lema1-mecanizado.md)).
+A prova abaixo vale para qualquer N e continua um esboço manual; só o caso
+limitado está mecanizado.
 
 *Seja uma árvore de Merkle com $N \ge 1$ folhas construída com hash de folha
 $H_{\text{folha}}(t, \text{pos}, c, g, m) = \text{SHA-256}(\texttt{0x03} \parallel t \parallel \text{pos} \parallel c \parallel g \parallel m)$
@@ -242,9 +247,9 @@ violando qualquer condição de V2: componente fora da política; ELF inválido,
 `.modinfo` sem `\0` final ou nome divergente entre `.modinfo` e
 `.gnu.linkonce.this_module`; nome canônico fora da lista do componente (ex.:
 `ext4` na árvore da NVIDIA); nome canônico do arquivo diferente do nome
-canônico do ELF; ou falta de algum bit exigido pelo contexto ou pelo ELF na
-política ou no manifesto (inclusive `ADM_LIVEPATCH` para qualquer entrada
-`livepatch=`). Sob I2 e a hipótese do carregador abaixo:*
+canônico do ELF; `alias=` que nenhum padrão de alias do componente cobre; ou
+falta de algum bit exigido pelo contexto ou pelo ELF na política ou no
+manifesto (inclusive `ADM_LIVEPATCH` para qualquer entrada `livepatch=`). Sob I2 e a hipótese do carregador abaixo:*
 
 $$\mathrm{Adv}^{\text{V}2}(\mathcal{A}) = 0$$
 
@@ -260,13 +265,13 @@ hipótese, os mesmos que o kernel carrega), recusa `.modinfo` sem `\0` final e
 divergência entre `.modinfo` e `.gnu.linkonce.this_module`, canoniza o nome do
 arquivo como `path_to_modname` do kmod e exige que seja igual ao nome canônico
 do ELF, consulta `nomes_autorizados` e `nomes_principais` na política íntegra
-`P` (`I2`), calcula `exigidas` a partir de `contexto_carga` e dos metadados
+`P` (`I2`), confere cada `alias=` do `.modinfo` com os padrões de alias de `P`, calcula `exigidas` a partir de `contexto_carga` e dos metadados
 ELF e exige `(permissoes & ~perm_pol) == 0`, `(exigidas & ~permissoes) == 0` e
 `(exigidas & ~perm_pol) == 0`. Nenhuma consulta criptográfica contorna essas
 comparações.
 
 O resultado só tem valor se o verificador ler o módulo como o kernel e o kmod
-leem. Três regras de `R7` garantem isso:
+leem. Quatro regras de `R7` garantem isso:
 1. qualquer entrada `livepatch=`, com qualquer valor, exige `ADM_LIVEPATCH`,
    porque o kernel trata o módulo como livepatch pela simples presença da
    entrada (`check_modinfo_livepatch`);
@@ -277,11 +282,27 @@ leem. Três regras de `R7` garantem isso:
    arquivo e põe `updates/` na frente: sem essa regra, um `updates/ext4.ko` com
    nome interno autorizado (ex.: `nvidia_x`) sombrearia o `ext4`. Com ela, a
    lista de nomes e `ADM_SUBSTITUIR_PRINCIPAL` valem para o nome que o
-   `depmod` usa.
+   `depmod` usa;
+4. cada entrada `alias=` do `.modinfo` tem de caber nos padrões de alias do
+   componente, senão a recusa é `ALIAS_NAO_AUTORIZADO`. O `depmod` copia esses
+   aliases para `modules.alias`, e o `modprobe` consulta o arquivo antes de
+   `modules.builtin` e carrega todos os módulos que casam
+   ([`docs/alias-e-modprobe.md`](alias-e-modprobe.md)). Sem a regra, um módulo
+   autorizado só pelo nome escolheria o que o `modprobe` carrega quando o kernel
+   pede `fs-ext4` ou o nome de um módulo embutido.
 
-Entradas `alias=` do `.modinfo` ficam fora: elas fazem o `modprobe` carregar um
-módulo autorizado quando outro nome é pedido, sem tirar o original do lugar
-(limitação registrada no fim deste documento). $\square$
+*Cobertura de alias.* Um padrão de `P` não tem curinga além do `*` final. Se o
+alias `a` começa pelos bytes de `prefixo` (padrão `prefixo*`), esses bytes são
+literais em `a`, e toda string que `a` casa começa por `prefixo`: o padrão a
+casa também. Se o padrão não termina em `*` e é igual a `a`, `a` não tem
+curinga e casa só ele mesmo. O `kmod` normaliza `-` para `_` nos dois lados, e
+a comparação faz o mesmo. A regra é conservadora: um alias com curinga antes do
+fim do prefixo (`pci:v*d*`) não é provado coberto e é recusado. Ela lê os
+`alias=` dos mesmos bytes `m` autenticados em `R5`, então não depende de
+declaração da autoridade. O que continua fora: `modprobe.d` (`alias` e
+`install`, controlados pelo dono) e `softdep=` e `depends=` do `.modinfo`, que
+só fazem o `modprobe` carregar outros módulos, cada um conferido por `R7`.
+$\square$
 
 ### Teorema 3 (Segurança contra V3 — Estado, revogação e frescor)
 
@@ -335,16 +356,18 @@ trava) e `I5` (relógio `agora` confiável):
 [`mutacoes-do-verificador.md`](mutacoes-do-verificador.md) remove uma checagem
 por vez do verificador em C e executa `make -C verifier test`:
 
-- **57 de 58 mutações foram acusadas** pelos testes: sem a checagem, o ataque
-  passa (decisão `OK` indevida) em **41** casos, e outra regra ainda recusa em
-  **16** casos (defesa em profundidade). As 20 mutações novas cobrem o que a
-  revisão do PR #8 achou sem teste: o bit de carga normal, o avanço do relógio
+- **65 de 66 mutações foram acusadas** pelos testes: sem a checagem, o ataque
+  passa (decisão `OK` indevida) em **47** casos, e outra regra ainda recusa em
+  **18** casos (defesa em profundidade). Oito mutações são da cobertura de
+  `alias=` (a checagem tirada, só o primeiro alias conferido, padrão exato
+  tratado como prefixo, `*` na comparação, `-` sem normalizar e três regras do
+  leitor dos padrões). Vinte cobrem o que a revisão do PR #8 achou sem teste: o bit de carga normal, o avanço do relógio
   com comprovante reaproveitado, o parser ELF (livepatch, `.modinfo` sem `\0`
   final ou duplicada, módulo sem licença, nome só em `this_module`), o nome do
   arquivo, a validade máxima, as bordas de expiração, a ordem e os bits
   reservados da política e a R4 do `registrar`;
 - **Qual condição sobreviveu e por que é redundante:** a única mutação
-  sobrevivente entre as 58 é retirar `manifesto->numero_folhas == 0` em
+  sobrevivente entre as 66 é retirar `manifesto->numero_folhas == 0` em
   `conferir_caminho` (`R4`). Ela é matematicamente redundante porque
   `profundidade(0)` devolve `1`: qualquer prova apresentada ou falha na
   profundidade declarada, ou falha na checagem de posição `posicao >= 0`
@@ -359,16 +382,17 @@ por vez do verificador em C e executa `make -C verifier test`:
 
 ## Ataques contra variantes (desligando uma regra por vez)
 
-[`variantes-varias-raizes.md`](variantes-varias-raizes.md) executa 17 ataques
+[`variantes-varias-raizes.md`](variantes-varias-raizes.md) executa 19 ataques
 contra a versão completa, contra a extensão mínima da proposta e contra 6
 variantes que desligam uma regra de cada vez (`sem R2` a `sem R7`):
 
-- A versão completa recusa todos os 17 ataques;
-- A extensão mínima aceita **9** ataques (rollback, manifesto diferente na mesma
+- A versão completa recusa todos os 19 ataques;
+- A extensão mínima aceita **11** ataques (rollback, manifesto diferente na mesma
   versão, congelamento de manifesto e de revogação, retrocesso de relógio,
   geração revogada, geração falsa e as duas formas de sombrear o `ext4`: um
   módulo chamado `ext4` publicado pela NVIDIA e um módulo de nome interno
-  autorizado gravado como `ext4.ko`);
+  autorizado gravado como `ext4.ko`, mais um `alias=` com o nome de um módulo do
+  kernel e um `alias=` de hardware de outro fabricante);
 - **Regra cuja retirada não deixa passar nenhum ataque (`sem R4`):** desligar
   `R4` (ex-`R7` na numeração antiga: profundidade, comprimento da prova e
   `posicao < folhas`) não deixa passar nenhum ataque nos testes de variantes,
@@ -382,7 +406,7 @@ variantes que desligam uma regra de cada vez (`sem R2` a `sem R7`):
 | # | Achado / Feedback | Regra | Situação |
 | ---: | --- | --- | --- |
 | 1 | Manifesto diferente com a mesma versão era aceito | R3 | Resolvido: estado guarda SHA-256 dos 106 bytes assinados do manifesto |
-| 2 | Permissões sem significado concreto e componente sem vínculo com o nome ELF (`ext4` na árvore NVIDIA) | R7 | **Resolvido na spec v2:** parser ELF (`.modinfo` + `.gnu.linkonce.this_module`), lista explícita de nomes por `(árvore, componente)` em `AMPO` v2 e 6 bits de admissão pré-carga (incluindo `ADM_SUBSTITUIR_PRINCIPAL` contra sombreamento via `depmod`) |
+| 2 | Permissões sem significado concreto e componente sem vínculo com o nome ELF (`ext4` na árvore NVIDIA) | R7 | **Resolvido na spec v2 e estendido na v3 (`alias=`):** parser ELF (`.modinfo` + `.gnu.linkonce.this_module`), lista explícita de nomes por `(árvore, componente)` em `AMPO` v2 (v3 com padrões de alias) e 6 bits de admissão pré-carga (incluindo `ADM_SUBSTITUIR_PRINCIPAL` contra sombreamento via `depmod`) |
 | 3 | Campo "kernel compatível" definido como auto-hash impossível da imagem | R2 | **Resolvido na spec v2:** `id_kernel` (`AMKI`) derivado de `vermagic`, `vmlinux_build_id` e raiz principal em memória somente leitura, sem circularidade |
 | 4 | Ataque de congelamento (manifesto e tabela de revogação) e registro tardio de versão | R3, R6, R8 | **Resolvido na spec v2:** expiração obrigatória `expira_em` em `AMMF`, `AMMS` e `AMRV` + `ultimo_tempo` monotônico em `AMES` v3 (TUF/Uptane) + operação `registrar` na instalação do pacote |
 | 5 | Numeração das regras fora da ordem de execução | R1–R8 | **Resolvido:** regras renumeradas na exata ordem `R2 → R3 → R4 → R5 → R6 → R7 → R8` |
@@ -393,5 +417,5 @@ variantes que desligam uma regra de cada vez (`sem R2` a `sem R7`):
 | 10 | `.modinfo` sem `\0` final: o kernel lê `license=` com `strcmp`, que passaria do fim da seção | R7 | Resolvido no esquema: recusa com `FORMATO_INVALIDO` |
 | 11 | Sombreamento pelo nome do arquivo: o `depmod` escolhe o módulo pelo nome do arquivo e põe `updates/` na frente, então `updates/ext4.ko` com nome interno autorizado (`nvidia_x`) sombreava o `ext4` | R7 | Resolvido no esquema: o carregador passa o nome do arquivo, `R7` o canoniza como `path_to_modname` do kmod e exige igualdade com o nome ELF (`NOME_MODULO_NAO_AUTORIZADO`) |
 | 12 | `expira_em` sem teto: com a chave de revogação (`A3`), uma tabela com prazo distante congelava o verificador sem limite; sob `A2`, o mesmo valia para manifestos | R3, `iniciar`, `revogar` | Resolvido no esquema: `validade_maxima` em `AMPO`, logo depois da chave de revogação, e motivo `VALIDADE_EXCESSIVA`; o congelamento fica limitado a `validade_maxima` mesmo sob `A3` |
-| 13 | Entradas `alias=` do `.modinfo` fazem o `modprobe` carregar um módulo autorizado quando outro nome é pedido | R7 | Limitação: `alias=` fica fora do vínculo de nomes; o módulo original não sai do lugar |
+| 13 | Entradas `alias=` do `.modinfo` fazem o `modprobe` carregar um módulo autorizado quando outro nome é pedido; o `modprobe` consulta `modules.alias` antes de `modules.builtin`, então o alias vence o nome de um módulo embutido | R7 | **Resolvido na spec v3:** `AMPO` v3 lista padrões de alias por componente e `R7` recusa com `ALIAS_NAO_AUTORIZADO` o `alias=` que nenhum padrão cobre (2 ataques na matriz de variantes, 8 mutações) |
 | 14 | `registrar` não confere as permissões pedidas no manifesto | R7 (ausente em `registrar`) | Fora do modelo: só registra manifesto assinado pela própria autoridade da árvore; o pior efeito é avançar a versão e negar serviço, como no item 8 |

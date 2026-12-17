@@ -1,7 +1,7 @@
 """Tabelas do benchmark, montadas só a partir dos dados brutos de ``bench/dados/``.
 
 Os dados saem de ``tools/benchmark.py``. Cada configuração compara duas rotas
-equivalentes com o mesmo kernel fixo, a mesma política ``AMPO`` v2 (com nomes
+equivalentes com o mesmo kernel fixo, a mesma política ``AMPO`` v3 (com nomes
 ELF), a mesma tabela de revogação ``AMRV`` com expiração e o mesmo relógio:
 
 - **Por pacote:** um manifesto assinado (``AMMF``) e uma prova de Merkle por
@@ -284,7 +284,7 @@ def documento(grade: Dados, cargas: Dados, reais: Dados, amb_grade: str, amb_rea
         "da S2 (divisão igual entre árvores) foi movido para `historico/s2/`.",
         "",
         "As duas rotas recebem os mesmos módulos ELF, o mesmo kernel fixo (4.230 módulos na árvore principal), "
-        "a mesma política `AMPO` v2 (com lista de nomes ELF e máscara de admissão), a mesma tabela de revogação `AMRV` "
+        "a mesma política `AMPO` v3 (com lista de nomes ELF, padrões de alias e máscara de admissão), a mesma tabela de revogação `AMRV` "
         "com expiração e o mesmo relógio. A única diferença é a autenticação do pacote: a rota **por pacote** usa "
         "um manifesto `AMMF` assinado e uma prova de Merkle por módulo (conferindo ML-DSA uma vez por pacote via "
         "comprovante no estado); a rota **por módulo** usa uma declaração `AMMS` assinada e verificada para cada módulo. "

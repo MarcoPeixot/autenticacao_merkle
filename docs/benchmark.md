@@ -2,7 +2,7 @@
 
 Gerado por `python3 -m tools.tabelas_benchmark --gravar`, exclusivamente a partir dos dados brutos de `bench/dados/` produzidos por `tools/benchmark.py`. O método está em `bench/README.md`, e o desenho antigo da S2 (divisão igual entre árvores) foi movido para `historico/s2/`.
 
-As duas rotas recebem os mesmos módulos ELF, o mesmo kernel fixo (4.230 módulos na árvore principal), a mesma política `AMPO` v2 (com lista de nomes ELF e máscara de admissão), a mesma tabela de revogação `AMRV` com expiração e o mesmo relógio. A única diferença é a autenticação do pacote: a rota **por pacote** usa um manifesto `AMMF` assinado e uma prova de Merkle por módulo (conferindo ML-DSA uma vez por pacote via comprovante no estado); a rota **por módulo** usa uma declaração `AMMS` assinada e verificada para cada módulo. Os dados sintéticos e mistos são da especificação v2 em Debian GNU/Linux 13 (trixie) em x86_64, com cc (Debian 14.2.0-19) 14.2.0 e OpenSSL 3.5.10 1 Dec 2026.
+As duas rotas recebem os mesmos módulos ELF, o mesmo kernel fixo (4.230 módulos na árvore principal), a mesma política `AMPO` v3 (com lista de nomes ELF, padrões de alias e máscara de admissão), a mesma tabela de revogação `AMRV` com expiração e o mesmo relógio. A única diferença é a autenticação do pacote: a rota **por pacote** usa um manifesto `AMMF` assinado e uma prova de Merkle por módulo (conferindo ML-DSA uma vez por pacote via comprovante no estado); a rota **por módulo** usa uma declaração `AMMS` assinada e verificada para cada módulo. Os dados sintéticos e mistos são da especificação v2 em Debian GNU/Linux 13 (trixie) em x86_64, com cc (Debian 14.2.0-19) 14.2.0 e OpenSSL 3.5.10 1 Dec 2026.
 
 ## Ponto de equilíbrio e bytes de autenticação
 

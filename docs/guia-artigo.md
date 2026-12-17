@@ -1,4 +1,4 @@
-# Guia para o artigo final (aplicação dos feedbacks das Sprints 2 e 3)
+# Guia para o artigo final (aplicação dos feedbacks das Sprints 2, 3 e 4)
 
 Este guia consolida todo o material pronto (textos, lemas, jogos de segurança,
 tabelas com dispersão, referências e checklist) para levar ao artigo em LaTeX /
@@ -69,14 +69,21 @@ Pontos obrigatórios a atualizar na Introdução e em Trabalhos Relacionados
      da árvore principal.
    - Nossa correção em `R7`: extração obrigatória do nome canônico de `.modinfo`
      com verificação de consistência em `.gnu.linkonce.this_module`, confronto
-     com a lista de nomes do componente em `AMPO` v2 (`NOME_MODULO_NAO_AUTORIZADO`)
+     com a lista de nomes do componente em `AMPO` v3 (`NOME_MODULO_NAO_AUTORIZADO`)
      e bloqueio padrão contra colisão com `nomes_principais` (`ADM_SUBSTITUIR_PRINCIPAL`).
    - Vínculo com o nome do arquivo: o `depmod` escolhe o módulo pelo nome do
      arquivo, não pelo nome no ELF. Sem esse vínculo, um `updates/ext4.ko` com
      nome interno autorizado (ex.: `nvidia_x`) sombrearia o `ext4`. O carregador
      passa o nome do arquivo, `R7` o canoniza como `path_to_modname` do kmod e
-     exige igualdade com o nome ELF (`NOME_MODULO_NAO_AUTORIZADO`). Entradas
-     `alias=` continuam fora (seção 6).
+     exige igualdade com o nome ELF (`NOME_MODULO_NAO_AUTORIZADO`).
+   - Vínculo com `alias=`: o `depmod` copia os `alias=` de cada módulo para
+     `modules.alias`, e o `modprobe` consulta esse arquivo antes de
+     `modules.builtin`; um alias pode então escolher o que ele carrega (nome de
+     módulo embutido, `fs-ext4`, hardware). A `AMPO` v3 dá a cada componente
+     uma lista de padrões de alias (`prefixo*` ou texto exato), e `R7` recusa
+     com `ALIAS_NAO_AUTORIZADO` o `alias=` que nenhum padrão cobre, lendo os
+     bytes autenticados do módulo e sem depender da autoridade
+     (`docs/alias-e-modprobe.md`).
 
 ---
 
@@ -162,8 +169,8 @@ Pontos-chave que o orientador pediu para destacar no texto:
   raízes). Para os resumos de manifesto (`R3`) e comprovante (`R2`), e para a
   árvore quando o adversário escolhe os módulos que a autoridade assina, a
   hipótese correta é **colisão** ($2^{128}$ clássico), não segunda pré-imagem.
-- **Mutações (57/58) e Variantes (17/17):**
-  - Explicar explicitamente que a única mutação sobrevivente entre as 58 é
+- **Mutações (65/66) e Variantes (19/19):**
+  - Explicar explicitamente que a única mutação sobrevivente entre as 66 é
     retirar `numero_folhas == 0` em `R4`, pois `profundidade(0) == 1` e nenhum
     `uint32_t` satisfaz `posicao < 0` (redundância provada).
   - Explicar que desligar `R4` (antiga `R7`) nas variantes deixa passar **0**
@@ -195,8 +202,8 @@ Pontos-chave que o orientador pediu para destacar no texto:
    - **$n = 2$ módulos por pacote (ponto de equilíbrio):** a rota por pacote já economiza quase metade dos bytes (`1,97×`) e do tempo (`1,84×`: `1,51 (1,50–1,51)` vs. `2,77 (2,77–2,79) ms` em ML-DSA-44; `1,85×` em ML-DSA-87);
    - **$n = 10$ módulos por pacote:** atinge `6,67×` em bytes e `6,42×` em tempo em ML-DSA-44 (`2,18 (2,17–2,19)` vs. `13,99 (13,98–14,01) ms`) e `7,88×` / `7,60×` em ML-DSA-87 (`4,28 (4,26–4,36)` vs. `32,53 (32,33–32,81) ms`).
    - **Endereços nos nós internos (`0x04`):** razão mediana exatamente `1,00` (`0,93–1,06` por pacote, `0,91–1,06` por módulo nas 60 configurações).
-   - **Pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, spec v2 em `x86_64`, ML-DSA-44, 6.901 `nomes_principais` em `AMPO` v2):**
-     - **IPU6** (`14` módulos, `0,81 MB`): `4.374` vs. `35.910 B` (`8,21×`), `1,76 (1,71–1,80)` vs. `2,84 (2,75–2,91) ms` (`1,62×`; inclui a leitura da lista de 6.901 nomes principais em `AMPO` v2 nas duas rotas);
+   - **Pacotes reais do Ubuntu 26.04 (`7.0.0-43-generic`, spec v2 em `x86_64`, ML-DSA-44, 6.901 `nomes_principais` em `AMPO` v3):**
+     - **IPU6** (`14` módulos, `0,81 MB`): `4.374` vs. `35.910 B` (`8,21×`), `1,76 (1,71–1,80)` vs. `2,84 (2,75–2,91) ms` (`1,62×`; inclui a leitura da lista de 6.901 nomes principais em `AMPO` v3 nas duas rotas);
      - **NVIDIA + ZFS** (`5+2` módulos, `36,45 MB`): `5.624` vs. `17.955 B` (`3,19×`), `17,69 (17,61–18,38)` vs. `17,98 (17,87–18,27) ms` (`1,02×`);
      - **IPU6 + NVIDIA + ZFS** (`14+5+2` módulos, `37,26 MB`): `9.998` vs. `53.865 B` (`5,39×`), `19,01 (18,93–19,15)` vs. `20,47 (20,40–20,73) ms` (`1,08×`).
 5. **Figura 1 (artigo):** o `artigo.tex` já desenha a figura com `pgfplots`
@@ -244,18 +251,30 @@ substituir por:
      ($\ge 2^{238{,}4}$); a troca do hash de folha para SHA-3-256 ou
      SHA-512/256 fica como trabalho futuro.
   5. *Protótipo em espaço de usuário:* armazenamento protegido (`I3`) é
-     simulado por arquivo com trava; integração direta em `kernel/module/main.c`
-     e proteção de armazenamento (TPM NV / UEFI autenticado) ficam como
-     trabalhos futuros.
+     simulado por arquivo com trava. **Trabalho futuro, o ponto que mais
+     fortaleceria o trabalho:** levar o verificador ao carregador do kernel
+     (`kernel/module/main.c`), mesmo num protótipo, com o patch v5 aplicado, o
+     nome do arquivo e o contexto entregues ao verificador, ML-DSA no kernel e
+     política e estado em initramfs, UEFI ou NV do TPM. Só assim se testa a
+     hipótese do carregador do Teorema 2 e se mede o boot em hardware real,
+     inclusive em máquinas mais lentas, onde a vantagem deve crescer.
   6. *Expiração da tabela de revogação sem rede:* se a tabela `AMRV` expira
      numa máquina sem rede, o verificador recusa todos os módulos
      complementares (`REVOGACAO_EXPIRADA`), inclusive drivers já instalados e
      necessários no boot. O esquema troca disponibilidade por frescor; o prazo
      das tabelas, limitado por `validade_maxima`, define quanto tempo a
      máquina aguenta desconectada.
-  7. *Entradas `alias=`:* o vínculo de nomes não cobre `alias=` do `.modinfo`.
-     Um alias pode fazer o `modprobe` carregar um módulo autorizado quando
-     outro nome é pedido, sem tirar o módulo original do lugar.
+  7. *Política dos aliases:* a cobertura de `alias=` vale o que valem os
+     padrões que o dono escreve (um prefixo largo devolve a brecha) e é por
+     prefixo; um padrão por dispositivo teria de ser listado um a um.
+  8. *Como a política chega íntegra (`I2`):* o Teorema 2 e o teto de validade
+     dependem dela. Três caminhos (embutida e assinada pela distribuição,
+     arquivo assinado pela chave do dono registrada como MOK, política medida
+     no TPM), nenhum implementado, e uma política antiga e mais larga seria um
+     rollback que o estado ainda não detecta (`spec/README.md`).
+  9. *Provas:* os Teoremas 1 a 3 são esboços manuais; o Lema 1 está verificado
+     por um provador SMT só para N de 1 a 32 e com o hash abstrato
+     (`docs/lema1-mecanizado.md`).
 - **Conclusão:** resumir que MR-AUTH fecha a lacuna deixada pela série v5 do
   patch de Weißschuh para módulos de terceiros pré-compilados, entregando
   autorização granular vinculada ao ELF, admissão pré-carga, vínculo não
@@ -273,7 +292,7 @@ falta levar ao `artigo.tex`.
 | Item do feedback (S2 / S3) ou correção | Onde no repositório | Repositório | Artigo |
 | --- | --- | --- | --- |
 | Permissões com significado prático pré-carga | `spec/README.md`, `verifier/mrauth.c`, `ref/varias_raizes.py`, `tools/testar_mrauth.py` | Concluído | No artigo, a fazer |
-| Vínculo componente ↔ nome ELF + teste `ext4` + análise `depmod` | `verifier/elf.c`, `ref/elf_modulo.py`, `AMPO` v2, `docs/modulos-de-terceiros.md`, testes + mutações | Concluído | No artigo, a fazer |
+| Vínculo componente ↔ nome ELF + teste `ext4` + análise `depmod` | `verifier/elf.c`, `ref/elf_modulo.py`, `AMPO` v3, `docs/modulos-de-terceiros.md`, testes + mutações | Concluído | No artigo, a fazer |
 | Kernel compatível não circular (`vermagic` + `vmlinux_build_id` + raiz) | `AMKI` em `spec/README.md`, `verifier/mrauth.c`, `ref/varias_raizes.py` | Concluído | No artigo, a fazer |
 | Congelamento na V3 (manifesto + tabela de revogação) + momento do registro | `expira_em` (`AMMF`/`AMMS`/`AMRV`) + `ultimo_tempo` (`AMES` v3) + comando `registrar` | Concluído | No artigo, a fazer |
 | Manifesto conferido uma vez por pacote no verificador | `comprovante` em `AMES` v3 + `registrar` + contador ML-DSA | Concluído | No artigo, a fazer |
@@ -291,3 +310,7 @@ falta levar ao `artigo.tex`.
 | `.modinfo` sem `\0` final recusada com `FORMATO_INVALIDO` | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
 | Nome do arquivo igual ao nome ELF (`path_to_modname` do kmod) | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
 | `validade_maxima` em `AMPO` e motivo `VALIDADE_EXCESSIVA` | `spec/README.md`, verificador em C, modelo em Python, testes | Concluído | No artigo, a fazer |
+| Cobertura de `alias=` por padrões na política (`ALIAS_NAO_AUTORIZADO`) | `spec/README.md`, `AMPO` v3, verificador em C, modelo em Python, `docs/alias-e-modprobe.md`, vetores, variantes e 8 mutações | Concluído | No artigo, a fazer |
+| Como a política chega íntegra | `spec/README.md` ("Como a política chega íntegra"), `docs/modelo-de-ameacas.md` | Descrito, não implementado | No artigo, a fazer |
+| Mecanizar o Lema 1 | `tools/mecanizar_lema1.py`, `docs/lema1-mecanizado.md` | Concluído para N de 1 a 32 | No artigo, a fazer |
+| Verificador no carregador do kernel, boot em hardware real | `README.md` ("Limites e trabalho futuro") | **Trabalho futuro** | No artigo, em trabalhos futuros |

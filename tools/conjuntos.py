@@ -1,7 +1,7 @@
 """Formatação dos objetos binários e tamanhos dos conjuntos do protocolo.
 
 Fornece os construtores determinísticos de árvores complementares, manifestos
-(``AMMF``), declarações da linha de base (``AMMS``), política local (``AMPO`` v2),
+(``AMMF``), declarações da linha de base (``AMMS``), política local (``AMPO`` v3),
 tabela de revogação (``AMRV``), estado (``AMES`` v3) e assinador ML-DSA via
 OpenSSL 3.5+.
 
@@ -510,7 +510,7 @@ def documento(linhas: List[Dict[str, object]]) -> str:
             )
 
     tabela_meta = [
-        "| Pacotes | Módulos/pacote | ML-DSA | Manifesto (cada) | Política AMPO v2 | Revogação AMRV | Estado AMES v3 |",
+        "| Pacotes | Módulos/pacote | ML-DSA | Manifesto (cada) | Política AMPO v3 | Revogação AMRV | Estado AMES v3 |",
         "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for p in (1, 4, 16):
@@ -526,7 +526,7 @@ def documento(linhas: List[Dict[str, object]]) -> str:
         "# Tamanhos dos objetos e conjuntos de teste\n\n"
         "Gerado por `python3 -m tools.conjuntos --gravar`. Os tamanhos refletem os formatos "
         "atuais de `spec/README.md` (`AMMF` de 106 bytes assinados, `AMMS` de 145 bytes assinados, "
-        "`AMPO` v2 com lista de nomes ELF por componente, `AMRV` com expiração e `AMES` v3 com "
+        "`AMPO` v3 com lista de nomes ELF e padrões de alias por componente, `AMRV` com expiração e `AMES` v3 com "
         "relógio monotônico e comprovante de 32 bytes). Os dados completos estão em `bench/conjuntos.csv`.\n\n"
         "## Bytes de autenticação por pacote (ponto de equilíbrio em n = 2)\n\n"
         "Comparação para 1 pacote complementar entre um manifesto + provas de Merkle e uma declaração "
@@ -535,7 +535,7 @@ def documento(linhas: List[Dict[str, object]]) -> str:
         + "\n".join(tabela_auth)
         + "\n\n"
         "## Metadados locais na máquina (pacotes de 5 módulos)\n\n"
-        "Política `AMPO` v2 (incluindo os nomes canônicos ELF de cada pacote), tabela de revogação `AMRV` "
+        "Política `AMPO` v3 (incluindo os nomes canônicos ELF de cada pacote), tabela de revogação `AMRV` "
         "e estado `AMES` v3 depois de aceitar todas as árvores. A variante com endereços nos nós internos "
         "tem exatamente os mesmos tamanhos.\n\n"
         + "\n".join(tabela_meta)

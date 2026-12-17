@@ -7,7 +7,7 @@ arquivado em [`historico/s2/`](../historico/s2/).
 | Arquivo | O que é | Gerado por |
 | --- | --- | --- |
 | `tamanhos-de-prova.csv` | Bytes de prova de Merkle por módulo | `python3 -m tools.tamanhos_de_prova --gravar` |
-| `conjuntos.csv` | Tamanhos binários da spec v2 (`AMMF`, `AMMS`, `AMPO` v2, `AMRV`, `AMES` v3) | `python3 -m tools.conjuntos --gravar` |
+| `conjuntos.csv` | Tamanhos binários da spec v2 (`AMMF`, `AMMS`, `AMPO` v3, `AMRV`, `AMES` v3) | `python3 -m tools.conjuntos --gravar` |
 | `medir.c` | Medidor em C ligado diretamente a `verifier/` | (código) |
 | `dados/grade-completa.csv` | 120 configurações (2 variantes × 3 ML-DSA × 5 contagens de pacotes × 4 de módulos/pacote), 30 rodadas por rota | `tools.benchmark` |
 | `dados/cargas-mistas.csv` | Cargas heterogêneas (`2+5`, `1+2+5+10`, `14+5+2`), 30 rodadas por rota | `tools.benchmark` |
@@ -18,8 +18,8 @@ arquivado em [`historico/s2/`](../historico/s2/).
 
 A árvore principal do kernel fica fixa (4.230 módulos no cenário Debian 13;
 6.901 no corpus Ubuntu 26.04). As duas rotas complementares recebem os mesmos
-módulos ELF `.ko`, o mesmo `id_kernel` (`AMKI`), a mesma política `AMPO` v2
-(com lista de nomes ELF e máscara de admissão), a mesma tabela `AMRV` com
+módulos ELF `.ko`, o mesmo `id_kernel` (`AMKI`), a mesma política `AMPO` v3
+(com lista de nomes ELF, padrões de alias e máscara de admissão), a mesma tabela `AMRV` com
 expiração e o mesmo relógio:
 
 - **`pacote`:** 1 manifesto `AMMF` (106 B + assinatura ML-DSA) + provas de

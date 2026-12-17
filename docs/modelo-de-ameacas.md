@@ -11,9 +11,9 @@ por testes automatizados e mutações em [`argumento-de-seguranca.md`](argumento
 | Participante | O que faz | O que tem | Pode ser corrompido? |
 | --- | --- | --- | --- |
 | Autoridade principal | Compila o kernel e os módulos da árvore principal | Raiz principal, profundidade, `VERMAGIC_STRING` e `vmlinux_build_id`, residentes em memória somente leitura do kernel (identificador 0) | Não |
-| Autoridade complementar | Publica uma árvore complementar por versão de pacote e assina o manifesto `AMMF` com ML-DSA | Uma chave pública na política `AMPO` v2, com escopo de árvores, componentes, nomes ELF e máscara de admissão pré-carga | Sim |
+| Autoridade complementar | Publica uma árvore complementar por versão de pacote e assina o manifesto `AMMF` com ML-DSA | Uma chave pública na política `AMPO` v3, com escopo de árvores, componentes, nomes ELF e máscara de admissão pré-carga | Sim |
 | Autoridade de revogação | Publica e renova a tabela `AMRV` com gerações mínimas e prazo `expira_em` | A chave de revogação na política | Sim |
-| Dono do sistema | Provisiona a política `AMPO` v2, o estado inicial e o relógio confiável | Política e armazenamento persistente do estado | Não |
+| Dono do sistema | Provisiona a política `AMPO` v3, o estado inicial e o relógio confiável | Política e armazenamento persistente do estado | Não |
 | Verificador | Decide se admite cada módulo (ou registra um manifesto / atualiza revogação) e devolve decisão, raiz, autoridade e motivo (R8) | Raiz principal, `id_kernel` (`AMKI`), política, estado e relógio confiável | Não |
 | Atacante | Tenta fazer o verificador aceitar o que não devia | Os poderes A1 a A4 abaixo | — |
 
@@ -28,9 +28,9 @@ do manifesto e o comprovante `SHA-256(conjunto || chave_pública || manifesto_co
   `VERMAGIC_STRING` e `vmlinux_build_id` permanecem íntegros em memória somente
   leitura do kernel, permitindo derivar `id_kernel` (`AMKI`) sem circularidade
   e sem ler o disco.
-- **I2, política local (`AMPO` v2):** provisionada por canal íntegro; o
-  atacante não altera chaves, lista `nomes_principais`, listas de nomes ELF por
-  componente, máscaras de admissão nem `validade_maxima`, o teto de prazo do
+- **I2, política local (`AMPO` v3):** provisionada por canal íntegro (a spec descreve três caminhos em "Como a política chega íntegra"; nenhum está implementado); o
+  atacante não altera chaves, lista `nomes_principais`, listas de nomes ELF e
+  padrões de alias por componente, máscaras de admissão nem `validade_maxima`, o teto de prazo do
   esquema: o verificador recusa (`VALIDADE_EXCESSIVA`) manifesto, declaração ou
   tabela de revogação com `expira_em > agora + validade_maxima`.
 - **I3, estado persistente (`AMES` v3):** reside em armazenamento protegido sob

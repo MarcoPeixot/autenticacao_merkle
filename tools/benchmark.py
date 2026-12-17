@@ -3,7 +3,7 @@
 Mantém a árvore principal do kernel fixa (4.230 módulos sintéticos no desenho
 Debian 13, ou os 6.901 módulos reais do corpus Ubuntu 26.04) e compara duas
 rotas complementares equivalentes — mesmas regras R2 a R8, mesma política
-`AMPO` v2 (com nomes ELF), mesma tabela `AMRV` com expiração e mesmo `id_kernel`
+`AMPO` v3 (com nomes ELF), mesma tabela `AMRV` com expiração e mesmo `id_kernel`
 (`AMKI`).
 
 Uso:
