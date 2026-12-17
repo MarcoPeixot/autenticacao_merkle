@@ -62,7 +62,7 @@ mesmo compromisso inerente ao TUF e ao Uptane.
 | Rollback | Manifesto ou tabela de revogação mais antigos (V3a, V3b) | R3, R6 | Coberto |
 | Congelamento indefinido | Reter manifestos ou tabelas novos além do prazo (V3c) | R3, R6 (`expira_em` + `validade_maxima` + `ultimo_tempo` + `registrar`) | **Coberto** (sob I5; com chave vazada, limitado a `validade_maxima`) |
 | Mix-and-match | Prova de outra árvore; manifesto de outro kernel | R5 (árvore na folha), R2 (`id_kernel` `AMKI`) | Coberto |
-| Software errado | Módulo de outro componente ou outro nome ELF (ex. `ext4` na NVIDIA) | R7 (`AMPO` v2 + `.modinfo`/`.gnu.linkonce.this_module`) | **Coberto** |
+| Software errado | Módulo de outro componente ou outro nome ELF (ex. `ext4` na NVIDIA) | R7 (`AMPO` v3 + `.modinfo`/`.gnu.linkonce.this_module`) | **Coberto** |
 | Comprometimento de chave | Autoridade complementar corrompida (`A2`) | R2, R7 (presa às árvores, componentes, nomes ELF e máscara pré-carga) | Parcial: sem limiar (*threshold*) |
 | Avanço rápido | Autoridade corrompida assina `UINT64_MAX` | — | Negação de serviço (recuperação reprovisionando o estado, como TUF §5.3.11) |
 | Dados sem fim | Manifesto, política ou tabela malformados/enormes | Formatos com comprimento exato (`FORMATO_INVALIDO`) | Parcial: tamanho do módulo `.ko` não é limitado |

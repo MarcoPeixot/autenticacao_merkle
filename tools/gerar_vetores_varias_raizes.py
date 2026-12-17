@@ -49,6 +49,8 @@ EXPIRA_REVOGACAO = AGORA + 7 * 86400
 
 NOMES_PRINCIPAIS = ("ext4", "nvme", "xfs")
 NOMES_NVIDIA = ("nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_peermem", "nvidia_uvm")
+PADROES_NVIDIA = ("nvidia_modeset", "pci:v000010DE*")
+PADROES_IPU6 = ("pci:v00008086*",)
 NOMES_ZFS = ("icp", "spl", "zcommon", "zfs", "zstd")
 NOMES_PACOTE_9 = ("ipu6_a", "ipu6_b")
 
@@ -173,20 +175,20 @@ class Roteiro:
         self.t3 = Arvore(formato, 3, MODULOS_3, [COMPONENTE] * 5, 3)
 
     def montar_politica(self, chave_da_autoridade_1: str = "autoridade 1", arvores_da_2=(3,),
-                        nomes_nvidia=NOMES_NVIDIA) -> bytes:
-        """AMPO v2: autoridade 1 com árvores 7 (NVIDIA) e 9 (IPU6); autoridade 2 com árvores_da_2 (ZFS)."""
+                        nomes_nvidia=NOMES_NVIDIA, padroes_nvidia=PADROES_NVIDIA) -> bytes:
+        """AMPO v3: autoridade 1 com árvores 7 (NVIDIA) e 9 (IPU6); autoridade 2 com árvores_da_2 (ZFS)."""
         p = self.a.publica
         perm = vr.ADM_CARGA_NORMAL | vr.ADM_CARGA_LOCKDOWN
-        corpo = bytearray(b"AMPO" + bytes([2, self.conjunto]) + p("revogacao") + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO))
+        corpo = bytearray(b"AMPO" + bytes([3, self.conjunto]) + p("revogacao") + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO))
         corpo += vr.codificar_lista_nomes(NOMES_PRINCIPAIS)
         corpo += struct.pack(">I", 2)
         corpo += struct.pack(">I", 1) + p(chave_da_autoridade_1) + struct.pack(">I", 2)
-        corpo += struct.pack(">IIQ", 7, COMPONENTE, perm) + vr.codificar_lista_nomes(nomes_nvidia)
-        corpo += struct.pack(">IIQ", 9, COMPONENTE, perm) + vr.codificar_lista_nomes(NOMES_PACOTE_9)
+        corpo += struct.pack(">IIQ", 7, COMPONENTE, perm) + vr.codificar_lista_nomes(nomes_nvidia) + vr.codificar_lista_padroes(padroes_nvidia)
+        corpo += struct.pack(">IIQ", 9, COMPONENTE, perm) + vr.codificar_lista_nomes(NOMES_PACOTE_9) + vr.codificar_lista_padroes(PADROES_IPU6)
         corpo += struct.pack(">I", 2) + p("autoridade 2") + struct.pack(">I", len(arvores_da_2))
         for a in arvores_da_2:
             nomes = NOMES_ZFS if a == 3 else NOMES_NVIDIA
-            corpo += struct.pack(">IIQ", a, COMPONENTE, perm) + vr.codificar_lista_nomes(nomes)
+            corpo += struct.pack(">IIQ", a, COMPONENTE, perm) + vr.codificar_lista_nomes(nomes) + vr.codificar_lista_padroes(())
         return bytes(corpo)
 
     def blob(self, dados: bytes) -> str:
@@ -391,6 +393,17 @@ def completo(r: Roteiro) -> None:
     ):
         a = arvore_de(modulo)
         r.complementar(nome, motivo, r.manifesto(a, 4), a, 0, agora=t1)
+    # Feedback da S4: alias= entra em modules.alias, que o modprobe consulta antes de modules.builtin.
+    for nome, extra in (
+        ("alias com o nome de um módulo do kernel", ("alias=ext4",)),
+        ("alias fs-ext4, normalizado pelo kmod", ("alias=fs-ext4",)),
+        ("alias de hardware de outro fabricante", ("alias=pci:v00008086d*sv*sd*bc*sc*i*",)),
+        ("alias com curinga antes do fabricante", ("alias=pci:v*d*sv*sd*bc*sc*i*",)),
+        ("alias que estende um padrão exato", ("alias=nvidia_modeset_extra",)),
+        ("um alias bom e um ruim", ("alias=pci:v000010DEd*sv*sd*bc03sc00i00*", "alias=char-major-10-229")),
+    ):
+        a = arvore_de(montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=extra, payload=b"alias"))
+        r.complementar(nome, vr.ALIAS_NAO_AUTORIZADO, r.manifesto(a, 4), a, 0, agora=t1)
     a_ext4 = arvore_de(MODULO_EXT4)
     r.complementar("sombrear ext4 sem o bit de substituição", vr.PERMISSAO_NEGADA, r.manifesto(a_ext4, 4), a_ext4, 0,
                    agora=t1, politica=r.montar_politica(nomes_nvidia=("ext4", *NOMES_NVIDIA)))
@@ -414,6 +427,9 @@ def completo(r: Roteiro) -> None:
     r.modulo_assinado("linha de base, arquivo ext4.ko", vr.NOME_MODULO_NAO_AUTORIZADO,
                       r.declaracao(MODULOS_9[0], versao=2, geracao=3, publicacao=publicacao_2), MODULOS_9[0],
                       agora=t1, arquivo="ext4.ko")
+    mod_alias = montar_modulo_elf("ipu6_a", licenca="GPL", extra_modinfo=("alias=ext4",), payload=b"alias ext4")
+    r.modulo_assinado("linha de base, alias de módulo do kernel", vr.ALIAS_NAO_AUTORIZADO,
+                      r.declaracao(mod_alias, versao=3, geracao=3), mod_alias, agora=t1)
     r.modulo_assinado("linha de base, validade excessiva", vr.VALIDADE_EXCESSIVA,
                       r.declaracao(MODULOS_9[0], versao=3, geracao=3, expira_em=t1 + validade + 1), MODULOS_9[0],
                       agora=t1)
@@ -427,8 +443,13 @@ def completo(r: Roteiro) -> None:
 
     be = arvore_de(montar_modulo_elf("nvidia-drm", licenca="Dual BSD/GPL", elf32=True, big_endian=True))
     r.complementar("ELF32 big-endian", vr.OK, r.manifesto(be, 4), be, 0, agora=t1)
+    ok_alias = arvore_de(montar_modulo_elf(
+        "nvidia", licenca="GPL", payload=b"alias ok",
+        extra_modinfo=("alias=pci:v000010DEd*sv*sd*bc03sc00i00*", "alias=pci:v000010DEd00001C03sv*sd*bc*sc*i*",
+                       "alias=nvidia-modeset")))
+    r.complementar("aliases cobertos pelo padrão do fabricante", vr.OK, r.manifesto(ok_alias, 5), ok_alias, 0, agora=t1)
     so_this = arvore_de(montar_modulo_elf(None, nome_this_module="nvidia", licenca="GPL", payload=b"so this"))
-    man_this = r.manifesto(so_this, 5)
+    man_this = r.manifesto(so_this, 6)
     r.complementar("nome só em this_module", vr.OK, man_this, so_this, 0, agora=t1)
     r.complementar("tabela do estado expira exatamente agora", vr.OK, man_this, so_this, 0, agora=EXPIRA_REVOGACAO)
 

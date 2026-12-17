@@ -35,6 +35,7 @@ enum resultado_merkle {
     MERKLE_REVOGACAO_REGRESSIVA,
     MERKLE_ESTADO_EXISTENTE,
     MERKLE_ERRO_PERSISTENCIA,
+    MERKLE_ALIAS_NAO_AUTORIZADO,
 };
 
 struct folha_complementar {

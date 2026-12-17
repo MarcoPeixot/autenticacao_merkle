@@ -19,15 +19,17 @@ modelo diferencial em Python) e avalia **MR-AUTH**, uma extensão com **árvores
 de Merkle complementares** que adiciona:
 
 1. **Autorização com escopo de árvore, componente e nome ELF:** a política local
-   (`AMPO` v2) vincula cada `(árvore, componente)` a uma lista explícita de nomes
+   (`AMPO` v3) vincula cada `(árvore, componente)` a uma lista explícita de nomes e de padrões de alias
    canônicos de módulos extraídos diretamente das seções `.modinfo` e
    `.gnu.linkonce.this_module` do ELF `.ko`, barrando o sombreamento de módulos
    da árvore principal via `depmod` (como uma autoridade da NVIDIA tentando
    publicar `ext4.ko`). Como o `depmod` escolhe o módulo pelo nome do arquivo e
    põe `updates/` na frente, o verificador também recebe esse nome e exige que,
    canonizado como o kmod faz (`path_to_modname`), seja igual ao nome do ELF
-   (`NOME_MODULO_NAO_AUTORIZADO`). Entradas `alias=` da `.modinfo` ficam fora:
-   é uma limitação conhecida.
+   (`NOME_MODULO_NAO_AUTORIZADO`). Cada `alias=` da `.modinfo` tem de caber nos
+   padrões de alias do componente (`ALIAS_NAO_AUTORIZADO`): o `modprobe` consulta
+   `modules.alias` antes de `modules.builtin`, então um alias poderia escolher o
+   que ele carrega ([`docs/alias-e-modprobe.md`](docs/alias-e-modprobe.md)).
 2. **Máscara de admissão pré-carga:** reconhece que módulos `.ko` carregados
    executam em ring 0 sem confinamento pós-carga e define 6 gates concretos
    verificados *antes* da execução (`ADM_CARGA_NORMAL`, `ADM_CARGA_LOCKDOWN`,
@@ -73,17 +75,18 @@ As regras são numeradas na exata ordem de aplicação ([`spec/README.md`](spec/
 | Evidência | Resultado | Referência |
 | --- | --- | --- |
 | Compatibilidade com patch v5 | 76/76 raízes e 23.154/23.154 provas idênticas byte a byte; 100/100 vetores | [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) |
-| Teste diferencial C × Python | 100 vetores de raiz única + 176 passos de várias raízes (19 motivos, 5 comandos, ML-DSA-44/65/87, 2 compilações) com decisão, estado e contagem ML-DSA idênticos | [`vectors/varias-raizes.json`](vectors/varias-raizes.json) |
-| Testes integrados do C (ASan/UBSan) | 444 checagens (incluindo o ataque `ext4` pelo nome do ELF e pelo nome do arquivo, divergência `this_module`, `livepatch=` com qualquer valor, `.modinfo` sem `\0` final, 6 bits de admissão, `registrar`, expiração, validade máxima e equivalência pareada) | [`tools/testar_mrauth.py`](tools/testar_mrauth.py) |
-| Mutações do verificador em C | **57 de 58 acusadas** (41 deixam ataque passar, 16 defesa em profundidade); única sobrevivente (`zero folhas`) é redundante por profundidade/posição | [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md) |
+| Teste diferencial C × Python | 100 vetores de raiz única + 192 passos de várias raízes (20 motivos, 5 comandos, ML-DSA-44/65/87, 2 compilações) com decisão, estado e contagem ML-DSA idênticos | [`vectors/varias-raizes.json`](vectors/varias-raizes.json) |
+| Testes integrados do C (ASan/UBSan) | 510 checagens (incluindo o ataque `ext4` pelo nome do ELF e pelo nome do arquivo, `alias=` fora dos padrões, políticas com padrões inválidos, divergência `this_module`, `livepatch=` com qualquer valor, `.modinfo` sem `\0` final, 6 bits de admissão, `registrar`, expiração, validade máxima e equivalência pareada) | [`tools/testar_mrauth.py`](tools/testar_mrauth.py) |
+| Mutações do verificador em C | **67 de 68 acusadas** (49 deixam ataque passar, 18 defesa em profundidade); única sobrevivente (`zero folhas`) é redundante por profundidade/posição | [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md) |
 | Pacotes de terceiros do Ubuntu 26.04 | 17 pacotes assinados com 148 módulos fora da árvore no kernel `7.0.0-43-generic`; a rota por pacote compensa em 14. Com 22 ABIs por ano, a distribuição faria 374 assinaturas em vez de 3.256 | [`docs/levantamento-ubuntu.md`](docs/levantamento-ubuntu.md) |
-| Fuzzing do verificador em C | 4,0 horas de CPU (1.808 s em 8 processos), 1,5 bilhão de execuções no leitor de ELF e nas quatro operações do verificador, com libFuzzer, ASan e UBSan: nenhuma falha, estouro de memória ou tempo esgotado | [`docs/fuzzing.md`](docs/fuzzing.md) |
-| Ataques contra variantes | Versão completa recusa **17 de 17** ataques; extensão mínima deixa passar 9; desligar R4 não deixa passar nenhum (coberto por R5) | [`docs/variantes-varias-raizes.md`](docs/variantes-varias-raizes.md) |
+| Fuzzing do verificador em C | 4,0 horas de CPU (1.808 s em 8 processos), 1,7 bilhão de execuções no leitor de ELF e nas quatro operações do verificador, com libFuzzer, ASan e UBSan: nenhuma falha, estouro de memória ou tempo esgotado | [`docs/fuzzing.md`](docs/fuzzing.md) |
+| Ataques contra variantes | Versão completa recusa **19 de 19** ataques; extensão mínima deixa passar 11; desligar R4 não deixa passar nenhum (coberto por R5) | [`docs/variantes-varias-raizes.md`](docs/variantes-varias-raizes.md) |
 | Multi-alvo e Kelsey–Schneier | 1 alvo útil intra-árvore; ganho $k$ entre árvores no patch eliminado por `árvore` na folha `0x03`; nenhum módulo do corpus passa de 25,7 MB (o pacote NVIDIA inteiro), então a folha SHA-256 perde até 17,6 bits por Kelsey–Schneier ($\ge 2^{238,4}$ clássico) | [`docs/conta-multialvo.md`](docs/conta-multialvo.md) |
+| Lema 1 (posição) verificado por um provador SMT | Para N de 1 a 32 folhas, com o hash abstrato e a posição de 32 bits qualquer, o z3 não acha aceitação fora do par publicado sem colisão num nível; sem a posição na folha, acha. Só esse caso limitado está mecanizado | [`docs/lema1-mecanizado.md`](docs/lema1-mecanizado.md) (`uv run --with z3-solver python -m tools.mecanizar_lema1 --gravar`) |
 
 ### Benchmark pareado (manifesto por pacote × assinatura por módulo)
 
-Medido numa **VM `ubuntu-latest` do GitHub Actions** ([execução 48799965969](https://github.com/MarcoPeixot/autenticacao_merkle/actions/runs/48799965969), com o código desta versão: 4 vCPUs, AMD EPYC 9V45, `x86_64`), em container Debian GNU/Linux 13 *trixie*, com GCC 14.2.0 e OpenSSL 3.5.10 (mesmo ambiente usado em [`docs/ml-dsa.md`](docs/ml-dsa.md), [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) e [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md)). Com árvore principal fixa (4.230 módulos) e regras idênticas R2–R8 nas duas rotas (spec v2, 30 rodadas por rota; tempos como mediana (Q1–Q3); tabelas completas em [`docs/benchmark.md`](docs/benchmark.md)):
+Medido numa **VM `ubuntu-latest` do GitHub Actions** ([execução 48799965969](https://github.com/MarcoPeixot/autenticacao_merkle/actions/runs/48799965969), com o código do commit `456e3a5`, que ainda lia a política `AMPO` v2 e não tinha a regra de `alias=`: 4 vCPUs, AMD EPYC 9V45, `x86_64`), em container Debian GNU/Linux 13 *trixie*, com GCC 14.2.0 e OpenSSL 3.5.10 (mesmo ambiente usado em [`docs/ml-dsa.md`](docs/ml-dsa.md), [`docs/comparacao-com-patch.md`](docs/comparacao-com-patch.md) e [`docs/mutacoes-do-verificador.md`](docs/mutacoes-do-verificador.md)). Com árvore principal fixa (4.230 módulos) e regras idênticas R2–R8 nas duas rotas (spec v2, 30 rodadas por rota; tempos como mediana (Q1–Q3); tabelas completas em [`docs/benchmark.md`](docs/benchmark.md)):
 
 | Módulos/pacote | ML-DSA-44 bytes (pacote / módulo, razão) | ML-DSA-44 tempo em 16 pacotes (ms, pacote / módulo, razão) | ML-DSA-87 bytes (pacote / módulo, razão) | ML-DSA-87 tempo em 16 pacotes (ms, pacote / módulo, razão) |
 | ---: | ---: | ---: | ---: | ---: |
@@ -101,6 +104,23 @@ Intervalos de confiança, variabilidade e modelo de custo estão em [`docs/estat
 - **IC de 95% da razão do tempo** (bootstrap com 10.000 reamostragens de cada rota, semente fixa): `6,42 [6,40; 6,44]` com 10 módulos por pacote em ML-DSA-44, `1,62 [1,56; 1,65]` no IPU6 e `1,02 [0,99; 1,02]` em NVIDIA + ZFS;
 - **Modelo t = αP + βM** nas medianas da grade (R² ≥ 0,999): em ML-DSA-44, a rota por pacote custa 83,1 µs por pacote e 5,05 µs por módulo, e a por módulo, 87,5 µs por módulo. O modelo prevê a diferença medida entre as rotas no IPU6 (1,07 contra 1,08 ms) e nos três pacotes (1,48 contra 1,46 ms), mas não em NVIDIA + ZFS (0,41 contra 0,29 ms);
 - **Rodada anterior** (10/12, Intel Xeon Platinum 8573C, dados em `bench/dados/rodada-anterior/`): tempos de 1,30 a 1,58 vez maiores na grade e de 1,50 a 2,26 nos pacotes reais; as razões com 16 pacotes mudaram no máximo 7,0%.
+
+## Limites e trabalho futuro
+
+- **Verificador dentro do carregador do kernel (trabalho futuro).** O protótipo roda em espaço de usuário, com política e
+  estado em arquivos. Levá-lo ao carregador, mesmo que num protótipo, exige o patch v5 aplicado, um gancho em
+  `load_module` que entregue ao verificador os bytes do módulo, o nome do arquivo e o contexto (lockdown, pós-boot), a
+  verificação ML-DSA no kernel e um lugar para política e estado (initramfs, variável UEFI ou NV do TPM). Só então dá
+  para testar a hipótese do carregador do Teorema 2 e medir o boot em hardware real, inclusive em máquinas mais lentas.
+  Não está feito e é o passo que mais fortaleceria o trabalho.
+- **Como a política chega íntegra.** `I2` é uma suposição. A spec descreve três caminhos (política embutida e assinada
+  pela distribuição, arquivo assinado pela chave do dono, política medida no TPM), nenhum implementado
+  ([`spec/README.md`](spec/README.md), "Como a política chega íntegra").
+- **Provas.** Os Teoremas 1 a 3 são esboços manuais. O Lema 1 está verificado por um provador SMT só para N de 1 a 32 e com o
+  hash abstrato ([`docs/lema1-mecanizado.md`](docs/lema1-mecanizado.md)).
+- **`alias=`.** A cobertura depende dos padrões que o dono escreve e é por prefixo
+  ([`docs/alias-e-modprobe.md`](docs/alias-e-modprobe.md)).
+- **Medições.** Uma única VM `x86_64` de nuvem, com tempos absolutos que mudam entre execuções.
 
 ## Estrutura do repositório
 

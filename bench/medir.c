@@ -1,7 +1,7 @@
 /*
  * Mede o verificador em C (verifier/) em lotes pareados: rota `pacote`
  * (manifesto assinado + provas de Merkle) contra rota `assinado` (declaração
- * ML-DSA por módulo), com o mesmo kernel fixo, política AMPO v2, revogação
+ * ML-DSA por módulo), com o mesmo kernel fixo, política AMPO v3, revogação
  * AMRV e relógio confiável.
  *
  * Uso: medir <pasta da configuração> <44|65|87> <rodadas> <pacote|assinado> [agora] [contexto]

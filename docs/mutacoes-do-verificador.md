@@ -4,7 +4,7 @@ Gerado por `python3 -m tools.mutar_verificador --gravar` (no Debian 13 (Docker))
 
 A coluna "Sem a checagem" diz se o ataque do caso que mudou passa (o verificador aceita) ou se outra regra ainda o recusa, com o motivo que aparece na coluna da direita.
 
-57 de 58 mutações acusadas. Sem a checagem, o ataque passa em 41 e outra regra ainda recusa em 16.
+67 de 68 mutações acusadas. Sem a checagem, o ataque passa em 49 e outra regra ainda recusa em 18.
 
 | Regra | Violação | Checagem retirada | Sem a checagem | Primeiro caso que mudou |
 | --- | --- | --- | --- | --- |
@@ -48,6 +48,16 @@ A coluna "Sem a checagem" diz se o ataque do caso que mudou passa (o verificador
 | R7 | V2 | requisitos de admissão da carga não conferidos | o ataque passa | `sombrear principal sem permissao`: esperado PERMISSAO_NEGADA, veio OK |
 | R7 | V2 | carga normal não exige ADM_CARGA_NORMAL | o ataque passa | `carga normal sem o bit`: esperado PERMISSAO_NEGADA, veio OK |
 | R7 | V2 | livepatch= só conta com valor Y | o ataque passa | `livepatch com qualquer valor`: esperado PERMISSAO_NEGADA, veio OK |
+| R7 | V2 | alias= não conferido nos padrões da política | o ataque passa | `alias com o nome de um modulo do kernel`: esperado ALIAS_NAO_AUTORIZADO, veio OK |
+| R7 | V2 | só o primeiro alias= é conferido | o ataque passa | `um alias bom e um ruim`: esperado ALIAS_NAO_AUTORIZADO, veio OK |
+| R7 | V2 | padrão exato de alias tratado como prefixo | o ataque passa | `alias que estende um padrao exato`: esperado ALIAS_NAO_AUTORIZADO, veio OK |
+| R7 | V2 | '*' do padrão entra na comparação do prefixo | outra regra recusa | `alias coberto pelo padrão do fabricante`: esperado OK, veio ALIAS_NAO_AUTORIZADO |
+| R7 | V2 | '-' do alias não normalizado para '_' | outra regra recusa | `alias coberto pelo padrão do fabricante`: esperado OK, veio ALIAS_NAO_AUTORIZADO |
+| R7 | V2 | padrão de alias sem prefixo aceito na política | o ataque passa | `politica com padrao so com curinga`: esperado FORMATO_INVALIDO, veio OK |
+| R7 | V2 | curingas '*', '?', '[', ']' e '\' aceitos dentro do padrão de alias | o ataque passa | `politica com padrao com ?`: esperado FORMATO_INVALIDO, veio OK |
+| R7 | V2 | byte fora de 0x21..0x7E na cauda do alias aceito | o ataque passa | `alias com quebra de linha na cauda`: esperado ALIAS_NAO_AUTORIZADO, veio OK |
+| R7 | V2 | alias sem '=' ignorado | o ataque passa | `alias sem igual, que o depmod le como vazio`: esperado ALIAS_NAO_AUTORIZADO, veio OK |
+| R7 | V2 | ordem dos padrões de alias não conferida | o ataque passa | `politica com padroes fora de ordem`: esperado FORMATO_INVALIDO, veio OK |
 | R7 | V2 | .modinfo sem \0 final aceita | outra regra recusa | `modinfo sem nul final`: esperado FORMATO_INVALIDO, veio NOME_MODULO_NAO_AUTORIZADO |
 | R7 | V2 | .modinfo duplicada aceita | outra regra recusa | `modinfo duplicada`: esperado FORMATO_INVALIDO, veio NOME_MODULO_NAO_AUTORIZADO |
 | R7 | V2 | módulo sem license= não é tratado como proprietário | o ataque passa | `modulo sem licenca e proprietario`: esperado PERMISSAO_NEGADA, veio OK |

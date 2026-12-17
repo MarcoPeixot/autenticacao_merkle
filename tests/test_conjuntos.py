@@ -116,7 +116,7 @@ class FormatosV2(unittest.TestCase):
                 self.assertTrue(all(len(m) == MANIFESTO_BYTES + assinatura for m in meta.manifestos.values()))
                 self.assertEqual(len(meta.revogacao), 25 + 3 * 12 + assinatura)
                 self.assertEqual(len(meta.estado), 17 + len(meta.revogacao) + 4 + 3 * VERSAO_BYTES)
-                self.assertEqual(meta.politica[:6], b"AMPO\x02" + bytes([conjunto]))
+                self.assertEqual(meta.politica[:6], b"AMPO\x03" + bytes([conjunto]))
                 self.assertEqual(meta.estado[:5], b"AMES\x03")
                 self.assertEqual(struct.unpack_from(">Q", meta.estado, 5)[0], AGORA)
                 self.assertEqual(struct.unpack_from(">Q", meta.revogacao, 13)[0], EXPIRA_REVOGACAO)

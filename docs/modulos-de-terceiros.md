@@ -139,21 +139,23 @@ módulo que tome o lugar do **`ext4`**?
      diretamente `.modinfo` e `.gnu.linkonce.this_module` do ELF (recusando
      com `FORMATO_INVALIDO` qualquer divergência ou duplicidade e `.modinfo`
      que não termine em `\0`) e exige que o nome canônico conste na lista de
-     `AMPO` v2 para `(árvore, componente)`. Para a NVIDIA (`nvidia`,
+     `AMPO` v3 para `(árvore, componente)`. Para a NVIDIA (`nvidia`,
      `nvidia_drm`, `nvidia_modeset`, `nvidia_peermem`, `nvidia_uvm`), `ext4` é
      recusado imediatamente com `NOME_MODULO_NAO_AUTORIZADO` (caso
      `ext4 na arvore nvidia`).
    - **Camada 3 (proteção contra sombreamento da árvore principal):** a política
-     `AMPO` v2 lista em `nomes_principais` os módulos da árvore principal. Mesmo
+     `AMPO` v3 lista em `nomes_principais` os módulos da árvore principal. Mesmo
      que um componente inclua explicitamente um nome presente na árvore
      principal, a carga é recusada com `PERMISSAO_NEGADA` salvo se o bit
      `ADM_SUBSTITUIR_PRINCIPAL` (`0x10`) estiver explicitamente concedido pela
      política e pedido no manifesto (caso `sombrear principal sem permissao`).
-4. **Limitação (`alias=`):** o `depmod` também grava em `modules.alias` as
-   entradas `alias=` da `.modinfo` de cada módulo ([`depmod.c`](https://raw.githubusercontent.com/kmod-project/kmod/master/tools/depmod.c)). Um
-   módulo autorizado pode declarar apelidos de outros, e o `modprobe` passa a
-   carregá-lo quando outro nome é pedido. O original não sai do lugar, mas o
-   esquema não confere essas entradas.
+4. **`alias=`:** o `depmod` também grava em `modules.alias` as entradas `alias=`
+   da `.modinfo` de cada módulo ([`depmod.c`](https://raw.githubusercontent.com/kmod-project/kmod/master/tools/depmod.c)),
+   e o `modprobe` consulta esse arquivo antes de `modules.builtin`. Um módulo
+   autorizado só pelo nome podia então escolher o que o `modprobe` carrega. A
+   `AMPO` v3 lista os padrões de alias de cada componente, e a `R7` recusa com
+   `ALIAS_NAO_AUTORIZADO` o que nenhum padrão cobre. O estudo do `kmod` e o
+   desenho estão em [`alias-e-modprobe.md`](alias-e-modprobe.md).
 
 ## 5. Identificadores reais do kernel em execução (`vermagic` e `vmlinux_build_id`)
 

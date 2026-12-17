@@ -174,6 +174,14 @@ static enum resultado_merkle conferir_revogacao_e_admissao(const struct politica
         return MERKLE_COMPONENTE_NAO_AUTORIZADO;
     if (!lista_nomes_contem(&politica->nomes_autorizados, elf.nome, elf.tamanho_nome))
         return MERKLE_NOME_MODULO_NAO_AUTORIZADO;
+    /* alias= vira entrada de modules.alias, que o modprobe consulta antes de modules.builtin: cada um
+     * tem de caber nos padrões que o dono da política concedeu a este componente. */
+    size_t posicao_alias = 0;
+    struct bytes alias;
+    while (proximo_alias(&elf, &posicao_alias, &alias)) {
+        if (!padroes_cobrem_alias(&politica->padroes_alias, alias.dados, alias.tamanho))
+            return MERKLE_ALIAS_NAO_AUTORIZADO;
+    }
 
     uint64_t exigidas = (contexto_carga & CTX_LOCKDOWN) ? ADM_CARGA_LOCKDOWN : ADM_CARGA_NORMAL;
     if (contexto_carga & CTX_POS_BOOT)

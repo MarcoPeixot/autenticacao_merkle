@@ -30,6 +30,7 @@ from ref.varias_raizes import (
     calcular_id_kernel,
     VALIDADE_MAXIMA_PADRAO,
     codificar_lista_nomes,
+    codificar_lista_padroes,
 )
 from tools.conjuntos import corpo_declaracao_modulo
 
@@ -42,6 +43,7 @@ OUTRO_KERNEL = calcular_id_kernel(b"6.12.0-generic SMP ", BUILD_ID, 13, RAIZ_PRI
 
 COMPONENTE = 42
 NOMES_NVIDIA = ("nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_peermem", "nvidia_uvm")
+PADROES_NVIDIA = ("nvidia_modeset", "pci:v000010DE*")
 NOMES_PRINCIPAIS = ("ext4", "nvme", "xfs")
 MODULOS = tuple(
     montar_modulo_elf(nome, licenca="Dual MIT/GPL", payload=f"payload-{nome}".encode())
@@ -104,16 +106,17 @@ class Cenario:
         self.politica = self.arquivo("politica", self.montar_politica({1: (7, 5), 2: (3,)}))
 
     def montar_politica(self, arvores, permissoes=ADM_CARGA_NORMAL | ADM_CARGA_LOCKDOWN,
-                        nomes=NOMES_NVIDIA, principais=NOMES_PRINCIPAIS):
-        """AMPO v2: autoridade -> árvores autorizadas com COMPONENTE, máscara e lista de nomes."""
-        politica = bytearray(b"AMPO\x02" + bytes([self.conjunto]) + self.publicas[0] + struct.pack(">Q", VALIDADE_MAXIMA_PADRAO))
+                        nomes=NOMES_NVIDIA, principais=NOMES_PRINCIPAIS, padroes=PADROES_NVIDIA):
+        """AMPO v3: autoridade -> árvores autorizadas com COMPONENTE, máscara, lista de nomes e padrões de alias."""
+        politica = bytearray(b"AMPO\x03" + bytes([self.conjunto]) + self.publicas[0] + struct.pack(">Q", VALIDADE_MAXIMA_PADRAO))
         politica += codificar_lista_nomes(principais)
         politica += struct.pack(">I", len(arvores))
         for autoridade in sorted(arvores):
             autorizadas = sorted(arvores[autoridade])
             politica += struct.pack(">I", autoridade) + self.publicas[autoridade] + struct.pack(">I", len(autorizadas))
             for arvore in autorizadas:
-                politica += struct.pack(">IIQ", arvore, COMPONENTE, permissoes) + codificar_lista_nomes(nomes)
+                politica += struct.pack(">IIQ", arvore, COMPONENTE, permissoes) + codificar_lista_nomes(nomes) + (
+                    padroes if isinstance(padroes, bytes) else codificar_lista_padroes(padroes))
         return bytes(politica)
 
     def arquivo(self, nome, dados):
@@ -231,8 +234,21 @@ def testar(executavel, formato, conjunto, pasta, completo):
     caso.verificar("formato de manifesto", "FORMATO_INVALIDO", outro_formato, prova)
     principal, prova_principal, _ = caso.manifesto(arvore=0)
     caso.verificar("manifesto da arvore principal", "FORMATO_INVALIDO", principal, prova_principal)
-    politica_incompleta = caso.arquivo("politica incompleta", b"AMPO\x02" + bytes([conjunto]) + bytes(4))
+    politica_incompleta = caso.arquivo("politica incompleta", b"AMPO\x03" + bytes([conjunto]) + bytes(4))
     caso.verificar("politica incompleta", "FORMATO_INVALIDO", manifesto_v2, prova, politica=politica_incompleta)
+    # Padrões de alias que a política não pode ter: sem prefixo, com curinga fora do fim, com hífen, fora de ordem.
+    def lista_bruta(*padroes):
+        return struct.pack(">I", len(padroes)) + b"".join(bytes([len(x)]) + x for x in padroes)
+
+    for nome, padroes in (
+        ("padrao so com curinga", (b"*",)), ("padrao vazio", (b"",)), ("padrao com ?", (b"a?",)),
+        ("padrao com [", (b"a[b]",)), ("padrao com ]", (b"a]",)), ("padrao com contrabarra", (b"a\\b",)),
+        ("padrao com hifen", (b"nvidia-modeset",)), ("padrao com dois curingas", (b"a**",)),
+        ("padrao com curinga no meio", (b"a*b",)), ("padroes fora de ordem", (b"b*", b"a*")),
+        ("padroes repetidos", (b"a*", b"a*")),
+    ):
+        invalida = caso.arquivo("politica " + nome, caso.montar_politica({1: (7, 5), 2: (3,)}, padroes=lista_bruta(*padroes)))
+        caso.verificar("politica com " + nome, "FORMATO_INVALIDO", manifesto_v2, prova, politica=invalida)
 
     # --- R3: frescor temporal, relógio monotônico e versão ---
     caso.verificar("relogio regressivo", "RELOGIO_REGRESSIVO", manifesto_v2, prova, raiz, agora=AGORA - 1)
@@ -354,6 +370,27 @@ def testar(executavel, formato, conjunto, pasta, completo):
         ("modinfo sem nul final", "FORMATO_INVALIDO", montar_modulo_elf("nvidia", licenca="GPL", sem_nul_final=True)),
         ("modinfo duplicada", "FORMATO_INVALIDO", montar_modulo_elf("nvidia", licenca="GPL", duplicar_modinfo=True)),
         ("modulo sem licenca e proprietario", "PERMISSAO_NEGADA", montar_modulo_elf("nvidia", licenca=None)),
+        # Feedback da S4: alias= entra em modules.alias, que o modprobe consulta antes de modules.builtin.
+        ("alias com o nome de um modulo do kernel", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=ext4",))),
+        ("alias que estende um padrao exato", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=nvidia_modeset_extra",))),
+        ("alias fs-ext4 normalizado", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=fs-ext4",))),
+        ("alias de hardware de outro fabricante", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=pci:v00008086d*sv*sd*bc*sc*i*",))),
+        ("alias com curinga antes do fabricante", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=pci:v*d*sv*sd*bc*sc*i*",))),
+        ("um alias bom e um ruim", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL",
+                           extra_modinfo=("alias=pci:v000010DEd*sv*sd*bc03sc00i00*", "alias=char-major-10-229"))),
+        ("alias vazio", "ALIAS_NAO_AUTORIZADO", montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=",))),
+        ("alias sem igual, que o depmod le como vazio", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias",))),
+        ("alias com quebra de linha na cauda", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=pci:v000010DE\nalias fs-ext4 outro",))),
+        ("alias com espaco na cauda", "ALIAS_NAO_AUTORIZADO",
+         montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=("alias=pci:v000010DE x",))),
     ):
         man_rev, prova_rev, raiz_rev = caso.manifesto(versao=7, modulos=(modulo,), permissoes=ADM_CARGA_NORMAL)
         caso.verificar(nome, motivo, man_rev, prova_rev, raiz_rev, modulo=modulo, politica=pol_completa)
@@ -636,6 +673,8 @@ def testar_equivalencia(executavel, formato, conjunto, pasta):
     conferir_ambos("lockdown negado pareado", "PERMISSAO_NEGADA", pacote7, {3: 1, 7: 1}, contexto=CTX_LOCKDOWN)
     conferir_ambos("ext4 negado pareado", "NOME_MODULO_NAO_AUTORIZADO",
                    publicar(versao=2, mods=(montar_modulo_elf("ext4"),)), {3: 1, 7: 1})
+    conferir_ambos("alias de modulo do kernel negado pareado", "ALIAS_NAO_AUTORIZADO",
+                   publicar(versao=2, mods=(montar_modulo_elf("nvidia", extra_modinfo=("alias=ext4",)),)), {3: 1, 7: 1})
     conferir_ambos("expirado pareado", "MANIFESTO_EXPIRADO",
                    publicar(versao=2, expira_em=AGORA - 1), {3: 1, 7: 1})
     restrita = caso.arquivo("politica restrita", caso.montar_politica({1: (7, 5), 2: (3,)}, permissoes=0))
@@ -654,6 +693,11 @@ def testar_equivalencia(executavel, formato, conjunto, pasta):
     conferir_ambos("pacote 7 revogado", "REVOGADO", novo, {3: 1, 7: 2})
     conferir_ambos("pacote 3 revogado", "REVOGADO", pacote3, {3: 1, 7: 2})
     conferir_ambos("geração nova na versão seguinte", "OK", publicar(versao=3, geracao=3), {3: 1, 7: 3})
+    conferir_ambos("alias coberto pelo padrão do fabricante", "OK",
+                   publicar(versao=4, geracao=3,
+                            mods=(montar_modulo_elf("nvidia", extra_modinfo=("alias=pci:v000010DEd*sv*sd*bc03sc00i00*",
+                                                                             "alias=nvidia-modeset")),)),
+                   {3: 1, 7: 4})
     return caso.casos
 
 

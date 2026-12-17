@@ -265,5 +265,29 @@ bool ler_metadados_elf(struct bytes modulo, struct metadados_elf *saida)
 
     saida->proprietario = (!tem_licenca) || licenca_nao_gpl;
     saida->livepatch = eh_livepatch;
+    saida->modinfo = modinfo;
     return true;
+}
+
+bool proximo_alias(const struct metadados_elf *elf, size_t *posicao, struct bytes *alias)
+{
+    const struct bytes modinfo = elf->modinfo;
+    size_t i = *posicao;
+    while (i < modinfo.tamanho) {
+        while (i < modinfo.tamanho && modinfo.dados[i] == '\0')
+            i++;
+        size_t inicio = i;
+        while (i < modinfo.tamanho && modinfo.dados[i] != '\0')
+            i++;
+        size_t n = i - inicio;
+        /* Como o depmod: a chave é o que vem antes do primeiro '=', e "alias" sem '=' é um alias vazio. */
+        if (n >= 5 && memcmp(modinfo.dados + inicio, "alias", 5) == 0 && (n == 5 || modinfo.dados[inicio + 5] == '=')) {
+            size_t valor = n == 5 ? 5 : 6;
+            *alias = (struct bytes){ modinfo.dados + inicio + valor, n - valor };
+            *posicao = i;
+            return true;
+        }
+    }
+    *posicao = i;
+    return false;
 }

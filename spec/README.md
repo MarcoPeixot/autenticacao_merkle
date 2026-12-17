@@ -117,9 +117,17 @@ o kernel leiam as mesmas entradas.
    canônico do ELF; senão recusa com `NOME_MODULO_NAO_AUTORIZADO`. O depmod
    escolhe o módulo pelo nome do arquivo e põe `updates/` antes de `kernel/`;
    sem esta regra, um `updates/ext4.ko` com nome interno autorizado sombrearia o
-   `ext4` da árvore principal. Entradas `alias=` de `.modinfo` não são
-   conferidas: fazem o modprobe carregar um módulo autorizado quando outro nome
-   é pedido, sem tirar o original do lugar.
+   `ext4` da árvore principal.
+5. **`alias=`:** cada entrada `alias=` de `.modinfo` tem de caber nos padrões de
+   alias que a política concede ao componente, senão a recusa é
+   `ALIAS_NAO_AUTORIZADO`. O depmod copia os `alias=` de cada módulo para
+   `modules.alias`, e o modprobe consulta esse arquivo antes de `modules.builtin`
+   (libkmod, `__kmod_module_new_from_lookup`) e carrega todos os módulos que
+   casam. Um módulo autorizado só pelo nome podia então escolher o que o modprobe
+   carrega quando o kernel ou o udev pedem `fs-ext4`, `pci:v...` ou o nome de um
+   módulo embutido. A leitura dos aliases e a cobertura são feitas sobre os bytes
+   autenticados do módulo, sem depender de declaração da autoridade; a explicação
+   completa está em [`docs/alias-e-modprobe.md`](../docs/alias-e-modprobe.md).
 
 ## Máscara de admissão pré-carga e contexto de carga
 
@@ -179,16 +187,18 @@ assinados. Cada compilação exige o seu formato de manifesto complementar.
 ## Política local (`AMPO`)
 
 ```text
-política    = AMPO || 0x02 || conjunto:u8 || chave de revogação || validade máxima:u64 ||
+política    = AMPO || 0x03 || conjunto:u8 || chave de revogação || validade máxima:u64 ||
               número de nomes principais:u32 || nomes principais ||
               número de autoridades:u32 || autoridades
 nome        = comprimento:u8 (1..55) || bytes ASCII canônicos ([A-Za-z0-9_])
 autoridade  = id:u32 (> 0) || chave pública || número de autorizações:u32 || autorizações
 autorização = árvore:u32 (> 0) || componente:u32 || permissões:u64 ||
-              número de nomes autorizados:u32 (> 0) || nomes autorizados
+              número de nomes autorizados:u32 (> 0) || nomes autorizados ||
+              número de padrões de alias:u32 || padrões de alias
+padrão      = comprimento:u8 (1..255) || bytes ASCII visíveis (0x21..0x7E)
 ```
 
-O dono do sistema provisiona essa política por canal íntegro. A `validade
+O dono do sistema provisiona essa política por canal íntegro (ver "Como a política chega íntegra", abaixo). A `validade
 máxima` (`> 0`, em segundos) é o prazo mais longo que um manifesto, uma
 declaração ou uma tabela de revogação pode ter à frente de `agora`. `nomes principais`
 contém os nomes canônicos dos módulos da árvore principal do kernel (ordenados
@@ -197,6 +207,52 @@ autoridades são ordenadas por `id`, as autorizações por `(árvore, componente
 e cada lista de nomes em ordem lexicográfica estrita, sem duplicatas. Cada
 autorização lista ao menos um nome de módulo permitido para aquele par
 `(árvore, componente)`, e usa apenas bits de admissão conhecidos (`0x00..0x3F`).
+
+Os padrões de alias dizem o que um módulo daquele par pode declarar em `alias=`.
+A lista pode ser vazia (o módulo então não pode ter nenhum `alias=`). Um padrão
+tem 1 a 255 bytes ASCII visíveis, sem `-` (o kmod normaliza `-` em `_` fora de
+colchetes, e o padrão não tem colchetes, então a política já escreve na forma
+normalizada), sem `?`, `[`, `]` nem `\`, e só pode ter
+um `*`, no fim, depois de um prefixo que não seja vazio. Os padrões são ordenados
+em ordem lexicográfica estrita, sem duplicatas. Um padrão sem `*` cobre só o
+alias igual a ele; `prefixo*` cobre todo alias que comece por `prefixo`. A
+comparação normaliza `-` para `_` no alias. O alias também só pode ter bytes
+ASCII visíveis (`0x21..0x7E`): o depmod grava `alias <padrão> <módulo>` em
+`modules.alias`, e um espaço ou uma quebra de linha na cauda de um alias coberto
+por `prefixo*` injetaria outra linha para quem lê o texto. Uma entrada `alias`
+sem `=` é um alias vazio, como no depmod, e é recusada. Como nenhum padrão tem curinga fora
+do fim, um alias que repete os bytes do padrão os repete como literais, e tudo o
+que o alias casa começa com o padrão (ou é igual a ele, quando o padrão não
+termina em `*`). Um alias que o verificador não consegue provar coberto, por
+exemplo `pci:v*d*`, é recusado. O dono escreve padrões por fabricante, como
+`pci:v000010DE*`.
+
+## Como a política chega íntegra
+
+O Teorema 2 (V2) e o teto de validade do Teorema 3 dependem de `I2`: a política
+que o verificador lê é a do dono do sistema. O protótipo lê um arquivo e não
+verifica quem o escreveu. Numa instalação real, a política só pode vir por um
+canal em que o adversário (autoridade complementar ou de revogação corrompida)
+não escreve. Há três caminhos, e nenhum deles está implementado:
+
+1. **Embutida e assinada pela distribuição.** A política vai na imagem do kernel
+   ou no initramfs, que a cadeia de boot já autentica. Troca de política exige um
+   kernel novo. Serve às distribuições que já fixam a raiz principal na imagem,
+   e o dono do sistema não a altera.
+2. **Arquivo assinado pela chave do dono.** A política (`AMPO`) vai acompanhada
+   de uma assinatura ML-DSA do dono, e a chave pública dele entra no mesmo
+   registro que o shim já usa para as chaves de módulos (MOK). O kernel confere a
+   assinatura antes de ler a política. O dono muda a política sem recompilar o
+   kernel.
+3. **Política medida.** O arquivo é medido no TPM (e no IMA) e a atestação
+   remota confere a medição. Detecta a troca, mas não a impede.
+
+Nos três, uma política antiga e mais larga que a atual é um rollback da própria
+política. O estado (`I3`) teria de guardar uma versão da política, como guarda a
+versão de cada árvore, e recusar uma versão menor. Isso não foi especificado.
+Quem controla o canal controla tudo o que o esquema decide: o ganho está em
+separar quem assina os módulos de quem escreve a política, não em tirar a
+necessidade de uma raiz de confiança.
 
 | Conjunto na política | Algoritmo | Chave pública bruta | Assinatura |
 | --- | --- | ---: | ---: |
@@ -282,7 +338,7 @@ persistida atomicamente (R8) antes de devolver `OK`.
 | R4 | Na árvore complementar, conferir `folhas > 0`, `profundidade == max(1, ceil(log2(folhas)))`, tamanho da prova (`4 + 32 × profundidade`) e `posição < folhas`. | `FORMATO_INVALIDO`, `ENOPKG` ou `POSICAO_INVALIDA` |
 | R5 | Recalcular a folha complementar `0x03` vinculada à árvore, posição, componente, geração e bytes do módulo e exigir que o caminho feche na raiz assinada (na linha de base, conferir SHA-256 do módulo). | `ENOKEY` |
 | R6 | Exigir `geração >= mínima(componente)` na tabela de revogação aceita. Na operação `revogar`, exigir assinatura da chave de revogação, `agora >= ultimo_tempo`, `agora <= tabela.expira_em`, `tabela.expira_em - agora <= validade_maxima`, versão superior (ou mesma tabela) e nenhuma geração mínima reduzida. | `REVOGADO`, `REVOGACAO_REGRESSIVA`, `RELOGIO_REGRESSIVO`, `REVOGACAO_EXPIRADA`, `VALIDADE_EXCESSIVA`, `ROLLBACK` ou `ASSINATURA_INVALIDA` |
-| R7 | Extrair nome canônico, licença e livepatch do ELF do módulo; exigir que o nome do arquivo, reduzido como no kmod, seja o nome canônico do ELF; exigir autorização para `(árvore, componente)`, exigir o nome canônico na lista de nomes do componente e exigir cobertura da máscara de admissão pré-carga para o contexto e metadados ELF (incluindo proteção contra sombreamento da árvore principal). | `FORMATO_INVALIDO`, `COMPONENTE_NAO_AUTORIZADO`, `NOME_MODULO_NAO_AUTORIZADO` ou `PERMISSAO_NEGADA` |
+| R7 | Extrair nome canônico, licença, livepatch e `alias=` do ELF do módulo; exigir que o nome do arquivo, reduzido como no kmod, seja o nome canônico do ELF; exigir autorização para `(árvore, componente)`, exigir o nome canônico na lista de nomes do componente, exigir que cada `alias=` do `.modinfo` caiba nos padrões de alias do componente e exigir cobertura da máscara de admissão pré-carga para o contexto e metadados ELF (incluindo proteção contra sombreamento da árvore principal). | `FORMATO_INVALIDO`, `COMPONENTE_NAO_AUTORIZADO`, `NOME_MODULO_NAO_AUTORIZADO`, `ALIAS_NAO_AUTORIZADO` ou `PERMISSAO_NEGADA` |
 | R8 | Persistir atomicamente o estado atualizado (versão, resumo, comprovante e `ultimo_tempo`) sob trava antes de devolver decisão, raiz, autoridade reconhecida e motivo. | `ERRO_PERSISTENCIA` |
 
 `FORMATO_INVALIDO` cobre entradas que violam a codificação binária, bits

@@ -1,7 +1,7 @@
 """Formatação dos objetos binários e tamanhos dos conjuntos do protocolo.
 
 Fornece os construtores determinísticos de árvores complementares, manifestos
-(``AMMF``), declarações da linha de base (``AMMS``), política local (``AMPO`` v2),
+(``AMMF``), declarações da linha de base (``AMMS``), política local (``AMPO`` v3),
 tabela de revogação (``AMRV``), estado (``AMES`` v3) e assinador ML-DSA via
 OpenSSL 3.5+.
 
@@ -45,6 +45,7 @@ from ref.varias_raizes import (
     calcular_id_kernel,
     VALIDADE_MAXIMA_PADRAO,
     codificar_lista_nomes,
+    codificar_lista_padroes,
 )
 from tools.medir_ml_dsa import FIPS_204
 
@@ -173,6 +174,24 @@ class Arvore:
         return self.construida.proof(n)
 
 
+def padroes_de_alias(mods: Sequence[bytes]) -> Tuple[str, ...]:
+    """Padrões que o dono da política concederia a um pacote: o trecho literal de cada alias= dos módulos.
+
+    Um alias literal vira padrão exato; um com curinga vira o prefixo literal seguido de '*'. É a política
+    mais estreita que ainda admite o pacote. Uma política real seria mais larga (por exemplo, o fabricante
+    inteiro: ``pci:v000010DE*``)."""
+    padroes = set()
+    for m in mods:
+        meta = ler_metadados_elf(m)
+        if meta is None:
+            raise ValueError("módulo complementar sem cabeçalho ELF/.modinfo válido")
+        for alias in meta.aliases:
+            literal = next((i for i, b in enumerate(alias) if b in b"*?[\\"), len(alias))
+            padrao = alias[:literal].replace(b"-", b"_") + (b"*" if literal < len(alias) else b"")
+            padroes.add(padrao.decode("ascii"))
+    return tuple(sorted(padroes))
+
+
 def extrair_nomes_e_permissoes(
     mods: Sequence[bytes],
     base_permissoes: int = ADM_CARGA_NORMAL,
@@ -234,18 +253,18 @@ def corpo_declaracao_modulo(
 def politica(
     conjunto: int,
     chave_revogacao: bytes,
-    autoridades: Dict[int, Tuple[bytes, Sequence[Tuple[int, int, int, Sequence[str]]]]],
+    autoridades: Dict[int, Tuple[bytes, Sequence[Tuple[int, int, int, Sequence[str], Sequence[str]]]]],
     nomes_principais: Sequence[str] = (),
 ) -> bytes:
-    """AMPO v2: nomes principais + autoridade -> (chave pública, [(árvore, componente, permissões, nomes)])."""
-    out = bytearray(b"AMPO" + bytes([2, conjunto]) + chave_revogacao + struct.pack(">Q", VALIDADE_MAXIMA_PADRAO))
+    """AMPO v3: nomes principais + autoridade -> (chave pública, [(árvore, componente, permissões, nomes, padrões de alias)])."""
+    out = bytearray(b"AMPO" + bytes([3, conjunto]) + chave_revogacao + struct.pack(">Q", VALIDADE_MAXIMA_PADRAO))
     out += codificar_lista_nomes(nomes_principais)
     out += struct.pack(">I", len(autoridades))
     for autoridade in sorted(autoridades):
         chave, autorizacoes = autoridades[autoridade]
         out += struct.pack(">I", autoridade) + chave + struct.pack(">I", len(autorizacoes))
-        for arvore, comp, perm, nomes in sorted(autorizacoes, key=lambda x: (x[0], x[1])):
-            out += struct.pack(">IIQ", arvore, comp, perm) + codificar_lista_nomes(nomes)
+        for arvore, comp, perm, nomes, padroes in sorted(autorizacoes, key=lambda x: (x[0], x[1])):
+            out += struct.pack(">IIQ", arvore, comp, perm) + codificar_lista_nomes(nomes) + codificar_lista_padroes(padroes)
     return bytes(out)
 
 
@@ -374,7 +393,7 @@ def montar_metadados(
     expira_revogacao: int = EXPIRA_REVOGACAO,
     nomes_principais: Sequence[str] = (),
 ) -> Metadados:
-    """Manifestos, política AMPO v2, tabela AMRV e estado AMES v3 depois de aceitar todas as árvores."""
+    """Manifestos, política AMPO v3, tabela AMRV e estado AMES v3 depois de aceitar todas as árvores."""
     complementares = [a for a in arvores if a.id != 0]
     if not complementares:
         return Metadados({}, b"", b"", b"")
@@ -386,7 +405,7 @@ def montar_metadados(
         nomes = a.nomes or extrair_nomes_e_permissoes(a.modulos)[0]
         autoridades[a.id] = (
             assinador.publica(f"autoridade-{a.id}"),
-            [(a.id, a.componente, a.permissoes, nomes)],
+            [(a.id, a.componente, a.permissoes, nomes, padroes_de_alias(a.modulos))],
         )
     revogacao = assinador.assinar(
         "revogacao",
@@ -491,7 +510,7 @@ def documento(linhas: List[Dict[str, object]]) -> str:
             )
 
     tabela_meta = [
-        "| Pacotes | Módulos/pacote | ML-DSA | Manifesto (cada) | Política AMPO v2 | Revogação AMRV | Estado AMES v3 |",
+        "| Pacotes | Módulos/pacote | ML-DSA | Manifesto (cada) | Política AMPO v3 | Revogação AMRV | Estado AMES v3 |",
         "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for p in (1, 4, 16):
@@ -507,7 +526,7 @@ def documento(linhas: List[Dict[str, object]]) -> str:
         "# Tamanhos dos objetos e conjuntos de teste\n\n"
         "Gerado por `python3 -m tools.conjuntos --gravar`. Os tamanhos refletem os formatos "
         "atuais de `spec/README.md` (`AMMF` de 106 bytes assinados, `AMMS` de 145 bytes assinados, "
-        "`AMPO` v2 com lista de nomes ELF por componente, `AMRV` com expiração e `AMES` v3 com "
+        "`AMPO` v3 com lista de nomes ELF e padrões de alias por componente, `AMRV` com expiração e `AMES` v3 com "
         "relógio monotônico e comprovante de 32 bytes). Os dados completos estão em `bench/conjuntos.csv`.\n\n"
         "## Bytes de autenticação por pacote (ponto de equilíbrio em n = 2)\n\n"
         "Comparação para 1 pacote complementar entre um manifesto + provas de Merkle e uma declaração "
@@ -516,7 +535,7 @@ def documento(linhas: List[Dict[str, object]]) -> str:
         + "\n".join(tabela_auth)
         + "\n\n"
         "## Metadados locais na máquina (pacotes de 5 módulos)\n\n"
-        "Política `AMPO` v2 (incluindo os nomes canônicos ELF de cada pacote), tabela de revogação `AMRV` "
+        "Política `AMPO` v3 (incluindo os nomes canônicos ELF de cada pacote), tabela de revogação `AMRV` "
         "e estado `AMES` v3 depois de aceitar todas as árvores. A variante com endereços nos nós internos "
         "tem exatamente os mesmos tamanhos.\n\n"
         + "\n".join(tabela_meta)

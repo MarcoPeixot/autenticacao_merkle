@@ -43,6 +43,11 @@ struct lista_nomes {
     uint32_t quantidade;
 };
 
+struct lista_padroes {
+    struct bytes dados;
+    uint32_t quantidade;
+};
+
 struct manifesto {
     uint32_t arvore;
     uint32_t autoridade;
@@ -73,6 +78,7 @@ struct politica_mrauth {
     uint64_t validade_maxima;
     struct lista_nomes nomes_principais;
     struct lista_nomes nomes_autorizados;
+    struct lista_padroes padroes_alias;
     uint64_t permissoes_autorizadas;
     bool autoriza_arvore;
     bool arvore_ambigua;
@@ -110,6 +116,8 @@ bool ler_declaracao_modulo(struct bytes bruto, struct declaracao_modulo *saida);
 bool ler_politica(struct bytes bruto, uint32_t arvore, uint32_t autoridade, uint32_t componente,
                   struct politica_mrauth *saida);
 bool lista_nomes_contem(const struct lista_nomes *lista, const char *nome, size_t tamanho);
+/* O alias (padrão do .modinfo) só casa com strings que algum padrão da política também casa. */
+bool padroes_cobrem_alias(const struct lista_padroes *lista, const unsigned char *alias, size_t tamanho);
 bool ler_revogacao(struct bytes bruto, size_t assinatura_bytes, struct tabela_revogacao *saida);
 bool ler_estado(struct bytes bruto, size_t assinatura_bytes, struct estado_mrauth *saida);
 const unsigned char *buscar_registro(const struct registros *lista, uint32_t id);

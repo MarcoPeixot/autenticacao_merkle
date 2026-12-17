@@ -1,6 +1,6 @@
 # Fuzzing do verificador em C
 
-Gerado por `python3 -m tools.fuzzing --segundos 1800 --processos 8 --gravar` em 11/12/2026.
+Gerado por `python3 -m tools.fuzzing --segundos 1800 --processos 8 --gravar` em 17/12/2026.
 O alvo é `verifier/fuzz.c`, compilado com clang, libFuzzer, AddressSanitizer e
 UBSan, num Debian 13 pelo Docker. Ele exercita o leitor de ELF e as quatro
 operações do verificador (`complementar`, `modulo-assinado`, `registrar` e
@@ -16,11 +16,11 @@ consegue ler.
 | | |
 | --- | ---: |
 | Tempo | 1808 s em 8 processos (4,0 horas de CPU) |
-| Execuções | 1.507.293.207 |
-| Arestas cobertas | 522 |
-| Recursos (features) | 1.167 |
-| Sementes (passos dos vetores e módulos ELF) | 192 |
-| Corpus no fim | 333 |
+| Execuções | 1.656.272.625 |
+| Arestas cobertas | 605 |
+| Recursos (features) | 1.398 |
+| Sementes (passos dos vetores e módulos ELF) | 216 |
+| Corpus no fim | 378 |
 | Falhas, estouros de memória e tempos esgotados | 0, 0 e 0 |
 
 Nenhuma falha, estouro de memória ou tempo esgotado.
