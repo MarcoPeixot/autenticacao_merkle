@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Tuple
 
 NOME_MODULO_MAX = 55
 LICENCAS_GPL = frozenset({
@@ -39,6 +39,7 @@ class MetadadosELF:
     nome: str
     proprietario: bool
     livepatch: bool
+    aliases: Tuple[bytes, ...] = ()  # valores de alias= do .modinfo, na ordem em que aparecem
 
 
 def _caractere_valido(b: int) -> bool:
@@ -156,6 +157,7 @@ def ler_metadados_elf(modulo: bytes) -> Optional[MetadadosELF]:
     tem_licenca = False
     licenca_nao_gpl = False
     eh_livepatch = False
+    aliases = []
 
     i = 0
     n = len(modinfo)
@@ -181,6 +183,8 @@ def ler_metadados_elf(modulo: bytes) -> Optional[MetadadosELF]:
         elif entrada.startswith(b"livepatch="):
             # Como check_modinfo_livepatch no kernel: basta a entrada existir, qualquer que seja o valor.
             eh_livepatch = True
+        elif entrada.startswith(b"alias="):
+            aliases.append(entrada[6:])
 
     nome_this: Optional[str] = None
     if this_module is not None:
@@ -202,7 +206,8 @@ def ler_metadados_elf(modulo: bytes) -> Optional[MetadadosELF]:
     if nome is None:
         return None
 
-    return MetadadosELF(nome=nome, proprietario=(not tem_licenca) or licenca_nao_gpl, livepatch=eh_livepatch)
+    return MetadadosELF(nome=nome, proprietario=(not tem_licenca) or licenca_nao_gpl, livepatch=eh_livepatch,
+                       aliases=tuple(aliases))
 
 
 def montar_modulo_elf(

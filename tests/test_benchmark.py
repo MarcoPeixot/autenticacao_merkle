@@ -62,7 +62,7 @@ class Benchmark(unittest.TestCase):
             for nome in ("politica.bin", "revogacao.bin"):
                 self.assertEqual((merkle / metadados / nome).read_bytes(),
                                  (assinado / metadados / nome).read_bytes())
-            self.assertEqual((merkle / metadados / "politica.bin").read_bytes()[:5], b"AMPO\x02")
+            self.assertEqual((merkle / metadados / "politica.bin").read_bytes()[:5], b"AMPO\x03")
             for raiz_complementar in (1, 2):
                 manifesto = (merkle / metadados / f"manifesto-{raiz_complementar}.bin").read_bytes()
                 self.assertEqual(manifesto[29:61], kernel)

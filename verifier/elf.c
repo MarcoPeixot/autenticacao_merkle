@@ -265,5 +265,26 @@ bool ler_metadados_elf(struct bytes modulo, struct metadados_elf *saida)
 
     saida->proprietario = (!tem_licenca) || licenca_nao_gpl;
     saida->livepatch = eh_livepatch;
+    saida->modinfo = modinfo;
     return true;
+}
+
+bool proximo_alias(const struct metadados_elf *elf, size_t *posicao, struct bytes *alias)
+{
+    const struct bytes modinfo = elf->modinfo;
+    size_t i = *posicao;
+    while (i < modinfo.tamanho) {
+        while (i < modinfo.tamanho && modinfo.dados[i] == '\0')
+            i++;
+        size_t inicio = i;
+        while (i < modinfo.tamanho && modinfo.dados[i] != '\0')
+            i++;
+        if (i - inicio >= 6 && memcmp(modinfo.dados + inicio, "alias=", 6) == 0) {
+            *alias = (struct bytes){ modinfo.dados + inicio + 6, i - inicio - 6 };
+            *posicao = i;
+            return true;
+        }
+    }
+    *posicao = i;
+    return false;
 }

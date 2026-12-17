@@ -269,6 +269,32 @@ MUTACOES: Sequence[Mutacao] = (
     Mutacao(("R7",), "V2", "livepatch= só conta com valor Y", (
         ("verifier/elf.c", "            eh_livepatch = true;", "            eh_livepatch = len == 11 && entrada[10] == 'Y';"),
     )),
+    # Feedback da S4: alias= entra em modules.alias, que o modprobe consulta antes de modules.builtin.
+    Mutacao(("R7",), "V2", "alias= não conferido nos padrões da política", (
+        ("verifier/mrauth.c", "            return MERKLE_ALIAS_NAO_AUTORIZADO;", "            continue;"),
+    )),
+    Mutacao(("R7",), "V2", "só o primeiro alias= é conferido", (
+        ("verifier/mrauth.c", "    while (proximo_alias(&elf, &posicao_alias, &alias)) {", "    if (proximo_alias(&elf, &posicao_alias, &alias)) {"),
+    )),
+    Mutacao(("R7",), "V2", "padrão exato de alias tratado como prefixo", (
+        ("verifier/formatos.c", "        bool curinga = p[n - 1] == '*';", "        bool curinga = true;"),
+    )),
+    Mutacao(("R7",), "V2", "'*' do padrão entra na comparação do prefixo", (
+        ("verifier/formatos.c", "        size_t prefixo = curinga ? n - 1 : n;", "        size_t prefixo = n;"),
+    )),
+    Mutacao(("R7",), "V2", "'-' do alias não normalizado para '_'", (
+        ("verifier/formatos.c", "    return c == '-' ? '_' : c;", "    return c;"),
+    )),
+    Mutacao(("R7",), "V2", "padrão de alias sem prefixo aceito na política", (
+        ("verifier/formatos.c", "    if (prefixo == 0)\n        return false;\n    for (size_t i = 0; i < prefixo; i++) {", "    for (size_t i = 0; i < prefixo; i++) {"),
+    )),
+    Mutacao(("R7",), "V2", "curingas '*', '?', '[' e '\\' aceitos dentro do padrão de alias", (
+        ("verifier/formatos.c", " || p[i] == '*' || p[i] == '?' || p[i] == '[' || p[i] == '\\\\'", ""),
+    )),
+    Mutacao(("R7",), "V2", "ordem dos padrões de alias não conferida", (
+        ("verifier/formatos.c",
+         "        if (anterior != NULL && comparar_bytes(anterior, tam_anterior, padrao, tam) >= 0)\n            return false;\n", ""),
+    )),
     Mutacao(("R7",), "V2", ".modinfo sem \\0 final aceita", (
         ("verifier/elf.c", " || modinfo.tamanho == 0 || modinfo.dados[modinfo.tamanho - 1] != '\\0')", ")"),
     )),

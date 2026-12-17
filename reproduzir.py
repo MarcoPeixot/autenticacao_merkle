@@ -29,6 +29,7 @@ PASSOS = [
     ("tabelas do benchmark", ["-m", "tools.tabelas_benchmark", "--gravar"]),
     ("estatísticas do benchmark", ["-m", "tools.estatisticas_benchmark", "--gravar"]),
     ("levantamento do Ubuntu", ["-m", "tools.levantamento_ubuntu", "--gravar"]),
+    ("Lema 1 no z3", ["-m", "tools.mecanizar_lema1", "--gravar"]),  # pulado se o z3-solver não estiver instalado
 ]
 
 

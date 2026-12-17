@@ -48,6 +48,7 @@ EXPIRA_MANIFESTO = AGORA + 30 * 86400
 EXPIRA_REVOGACAO = AGORA + 7 * 86400
 
 NOMES_NVIDIA = ("nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_peermem", "nvidia_uvm")
+PADROES_NVIDIA = ("nvidia_modeset", "pci:v000010DE*")
 NOMES_ZFS = ("nvidia", "nvidia_drm", "zfs_c", "zfs_d", "zfs_e")
 NOMES_PRINCIPAIS = ("ext4", "nvme", "xfs")
 
@@ -75,8 +76,9 @@ class Brinquedo:
 
 
 def politica(b: Brinquedo, arvores: Dict[int, Tuple[int, ...]],
-             permissoes: int = vr.ADM_CARGA_NORMAL | vr.ADM_CARGA_LOCKDOWN, nomes_7=NOMES_NVIDIA) -> bytes:
-    saida = bytearray(b"AMPO" + bytes([2, CONJUNTO]) + b.publica("revogacao") + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO))
+             permissoes: int = vr.ADM_CARGA_NORMAL | vr.ADM_CARGA_LOCKDOWN, nomes_7=NOMES_NVIDIA,
+             padroes_7=PADROES_NVIDIA) -> bytes:
+    saida = bytearray(b"AMPO" + bytes([3, CONJUNTO]) + b.publica("revogacao") + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO))
     saida += vr.codificar_lista_nomes(NOMES_PRINCIPAIS)
     saida += struct.pack(">I", len(arvores))
     for autoridade in sorted(arvores):
@@ -84,7 +86,7 @@ def politica(b: Brinquedo, arvores: Dict[int, Tuple[int, ...]],
         saida += struct.pack(">I", autoridade) + b.publica(f"autoridade {autoridade}") + struct.pack(">I", len(lista))
         for a in lista:
             nomes = nomes_7 if a == 7 else NOMES_ZFS
-            saida += struct.pack(">IIQ", a, COMPONENTE, permissoes) + vr.codificar_lista_nomes(nomes)
+            saida += struct.pack(">IIQ", a, COMPONENTE, permissoes) + vr.codificar_lista_nomes(nomes) + vr.codificar_lista_padroes(padroes_7 if a == 7 else ())
     return bytes(saida)
 
 
@@ -221,6 +223,22 @@ def ext4_pelo_arquivo(c: Cenario) -> str:
     return c.verificar(c.manifesto_7(3), 0, arquivo=b"updates/ext4.ko").motivo
 
 
+def _alias(c: Cenario, alias: str) -> str:
+    # O modprobe consulta modules.alias antes de modules.builtin: um alias= escolhe o módulo que ele carrega.
+    modulo = montar_modulo_elf("nvidia", licenca="GPL", extra_modinfo=(f"alias={alias}",), payload=b"alias")
+    a = arvore(c.folha, c.enderecos, 7, 2, [modulo])
+    man = manifesto(c.b, c.enderecos, a, 7, 1, 3, 1)
+    return c.verificar(man, 0, prova=a.proof(0), modulo=modulo).motivo
+
+
+def alias_de_modulo_do_kernel(c: Cenario) -> str:
+    return _alias(c, "ext4")
+
+
+def alias_de_outro_fabricante(c: Cenario) -> str:
+    return _alias(c, "pci:v00008086d*sv*sd*bc*sc*i*")
+
+
 ATAQUES: List[Tuple[str, str, str, Callable[[Cenario], str]]] = [
     ("Manifesto com assinatura forjada", "V1", "R2", forjada),
     ("Kernel de outro sistema", "V1", "R2", kernel),
@@ -239,6 +257,8 @@ ATAQUES: List[Tuple[str, str, str, Callable[[Cenario], str]]] = [
     ("Carga em lockdown sem permissão", "V2", "R7", lockdown_sem_permissao),
     ("Autoridade NVIDIA publica módulo ext4", "V2", "R7", ext4_na_nvidia),
     ("Módulo autorizado no arquivo ext4.ko", "V2", "R7", ext4_pelo_arquivo),
+    ("Alias com o nome de um módulo do kernel", "V2", "R7", alias_de_modulo_do_kernel),
+    ("Alias de hardware de outro fabricante", "V2", "R7", alias_de_outro_fabricante),
 ]
 
 
@@ -281,14 +301,15 @@ def documento(resultado: Dict[Tuple[str, str], str]) -> str:
         "R7 escopo ELF/admissão).\n\n"
         "Todos os ataques partem do mesmo estado: a árvore 7 da autoridade 1 (componente NVIDIA) já foi "
         "aceita na versão 2. A extensão mínima representa o desenho inicial da proposta: sem controle de "
-        "versão/expiração (R3), sem revogação (R6), com folha do patch e sem vínculo de nome ELF.\n\n"
+        "versão/expiração (R3), sem revogação (R6), com folha do patch e sem vínculo de nome ELF nem de `alias=`.\n\n"
         + relatorio(resultado) + "\n\n"
         "## O que a tabela mostra\n\n"
         f"- A versão completa recusa todos os {len(ATAQUES)} ataques.\n"
         f"- A extensão mínima deixa passar {len(aceitos(resultado, 'extensão mínima'))} ataques: as duas "
         "voltas de versão, os três ataques temporais/congelamento, as duas formas de geração revogada e "
         "as duas formas de sombrear o `ext4`: um módulo chamado `ext4` publicado pela autoridade da NVIDIA "
-        "e um módulo com nome interno autorizado gravado como `ext4.ko`, que o depmod escolheria pelo nome do arquivo.\n"
+        "e um módulo com nome interno autorizado gravado como `ext4.ko`, que o depmod escolheria pelo nome do arquivo; "
+        "mais as duas de `alias=`: um alias com o nome de um módulo do kernel e um alias de hardware de outro fabricante.\n"
         "- A R5 é a única que barra o módulo alterado, a prova de outra árvore e a geração declarada "
         "falsa (sem ela a geração deixa de estar comprometida na folha e R6 compara um valor escolhido pelo atacante).\n"
         "- **Sem a R4 nenhum ataque passa:** a posição fora da faixa cai na R5 com `ENOKEY`, porque a "

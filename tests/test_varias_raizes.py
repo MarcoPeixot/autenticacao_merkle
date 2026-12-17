@@ -32,6 +32,8 @@ class Matriz(unittest.TestCase):
                 revogada_como_nova,
                 "Autoridade NVIDIA publica módulo ext4",
                 "Módulo autorizado no arquivo ext4.ko",
+                "Alias com o nome de um módulo do kernel",
+                "Alias de hardware de outro fabricante",
             ],
             "sem R2": ["Manifesto com assinatura forjada", "Kernel de outro sistema"],
             "sem R3": [
@@ -53,6 +55,8 @@ class Matriz(unittest.TestCase):
                 "Carga em lockdown sem permissão",
                 "Autoridade NVIDIA publica módulo ext4",
                 "Módulo autorizado no arquivo ext4.ko",
+                "Alias com o nome de um módulo do kernel",
+                "Alias de hardware de outro fabricante",
             ],
         }
         for variante, ataques in esperado.items():
@@ -93,29 +97,63 @@ class Modelo(unittest.TestCase):
         for versao in (1, 2, 4):
             self.assertIsNone(vr.ler_estado(valido[:4] + bytes([versao]) + valido[5:], 2420))
 
-    def test_politica_ampo_v2_valida_ordem_e_nomes(self):
+    def test_politica_ampo_v3_valida_ordem_nomes_e_padroes(self):
         chave = bytes(1312)
         nomes = vr.codificar_lista_nomes(["nvidia"])
         principais = vr.codificar_lista_nomes(["ext4"])
+        padroes = vr.codificar_lista_padroes(["pci:v000010DE*"])
 
         def autoridade(numero):
-            return struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", numero, 42, 1) + nomes
+            return (struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", numero, 42, 1)
+                    + nomes + padroes)
 
-        cabecalho = b"AMPO\x02" + bytes([44]) + chave + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO) + principais + struct.pack(">I", 2)
+        cabecalho = b"AMPO\x03" + bytes([44]) + chave + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO) + principais + struct.pack(">I", 2)
         pol = vr.ler_politica(cabecalho + autoridade(1) + autoridade(2), 1, 1, 42)
         self.assertIsNotNone(pol)
         self.assertEqual(pol.nomes_principais, frozenset({"ext4"}))
         self.assertEqual(pol.nomes_autorizados, frozenset({"nvidia"}))
+        self.assertEqual(pol.padroes_alias, (b"pci:v000010DE*",))
         self.assertIsNone(vr.ler_politica(cabecalho + autoridade(2) + autoridade(1), 1, 1, 42))
         self.assertIsNone(vr.ler_politica(cabecalho + autoridade(1) + autoridade(2) + b"x", 1, 1, 42))
 
     def test_duas_autoridades_na_mesma_arvore_deixam_a_arvore_ambigua(self):
         chave = bytes(1312)
         nomes = vr.codificar_lista_nomes(["nvidia"])
-        politica = b"AMPO\x02" + bytes([44]) + chave + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO) + struct.pack(">I", 0) + struct.pack(">I", 2)
+        politica = b"AMPO\x03" + bytes([44]) + chave + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO) + struct.pack(">I", 0) + struct.pack(">I", 2)
         for numero in (1, 2):
-            politica += struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", 7, 42, 1) + nomes
+            politica += struct.pack(">I", numero) + chave + struct.pack(">I", 1) + struct.pack(">IIQ", 7, 42, 1) + nomes + struct.pack(">I", 0)
         self.assertTrue(vr.ler_politica(politica, 7, 1, 42).arvore_ambigua)
+
+    def test_padroes_de_alias_invalidos_derrubam_a_politica(self):
+        chave = bytes(1312)
+
+        def politica(padroes_brutos):
+            corpo = (b"AMPO\x03" + bytes([44]) + chave + struct.pack(">Q", vr.VALIDADE_MAXIMA_PADRAO)
+                     + struct.pack(">I", 0) + struct.pack(">I", 1) + struct.pack(">I", 1) + chave + struct.pack(">I", 1)
+                     + struct.pack(">IIQ", 7, 42, 1) + vr.codificar_lista_nomes(["nvidia"]))
+            return corpo + padroes_brutos
+
+        def lista(*padroes):
+            return struct.pack(">I", len(padroes)) + b"".join(bytes([len(p)]) + p for p in padroes)
+
+        self.assertIsNotNone(vr.ler_politica(politica(lista(b"nvidia_modeset", b"pci:v000010DE*")), 7, 1, 42))
+        self.assertIsNotNone(vr.ler_politica(politica(lista()), 7, 1, 42))
+        for ruim in (b"*", b"", b"pci:v*d*", b"a?b", b"a[b]", b"a\\b", b"nvidia-modeset", b"a b", b"a**"):
+            with self.subTest(padrao=ruim):
+                self.assertIsNone(vr.ler_politica(politica(lista(ruim)), 7, 1, 42))
+        self.assertIsNone(vr.ler_politica(politica(lista(b"b*", b"a*")), 7, 1, 42))  # fora de ordem
+        self.assertIsNone(vr.ler_politica(politica(lista(b"a*", b"a*")), 7, 1, 42))  # repetido
+
+    def test_cobertura_de_alias_e_conservadora(self):
+        padroes = (b"nvidia_modeset", b"pci:v000010DE*")
+        sim = (b"pci:v000010DEd*sv*sd*bc03sc00i00*", b"pci:v000010DE", b"pci:v000010DEd[12]", b"nvidia-modeset")
+        nao = (b"", b"ext4", b"fs-ext4", b"pci:v*d*", b"pci:v0000*", b"pci:v000010D?", b"nvidia_modeset*",
+               b"pci:v00008086d*", b"pci\\:v000010DE")
+        for alias in sim:
+            self.assertTrue(vr.alias_coberto(padroes, alias), alias)
+        for alias in nao:
+            self.assertFalse(vr.alias_coberto(padroes, alias), alias)
+        self.assertFalse(vr.alias_coberto((), b"pci:v000010DE"))
 
 
 if __name__ == "__main__":

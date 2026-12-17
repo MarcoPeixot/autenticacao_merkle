@@ -67,6 +67,7 @@ VALIDADE_EXCESSIVA = "VALIDADE_EXCESSIVA"
 VALIDADE_MAXIMA_PADRAO = 90 * 86400
 COMPONENTE_NAO_AUTORIZADO = "COMPONENTE_NAO_AUTORIZADO"
 NOME_MODULO_NAO_AUTORIZADO = "NOME_MODULO_NAO_AUTORIZADO"
+ALIAS_NAO_AUTORIZADO = "ALIAS_NAO_AUTORIZADO"
 PERMISSAO_NEGADA = "PERMISSAO_NEGADA"
 ROLLBACK = "ROLLBACK"
 REVOGADO = "REVOGADO"
@@ -192,6 +193,43 @@ def _ler_lista_nomes(bruto: bytes, pos: int, quantidade: int, permitir_vazia: bo
     return frozenset(nomes), pos
 
 
+def padrao_alias_valido(p: bytes) -> bool:
+    """1 a 255 bytes ASCII visíveis, sem '-' (forma normalizada do kmod), '?', '[' nem '\\'.
+
+    O único curinga é um '*' no fim, e o que vem antes dele não pode ser vazio."""
+    prefixo = p[:-1] if p.endswith(b"*") else p
+    return (1 <= len(p) <= 255 and len(prefixo) > 0
+            and all(0x21 <= b <= 0x7E and b not in b"*?[\\-" for b in prefixo))
+
+
+def _ler_lista_padroes(bruto: bytes, pos: int, quantidade: int) -> Optional[Tuple[Tuple[bytes, ...], int]]:
+    padroes: List[bytes] = []
+    for _ in range(quantidade):
+        if pos >= len(bruto):
+            return None
+        tam = bruto[pos]
+        pos += 1
+        if pos + tam > len(bruto):
+            return None
+        padrao = bruto[pos:pos + tam]
+        pos += tam
+        if not padrao_alias_valido(padrao) or (padroes and padroes[-1] >= padrao):
+            return None
+        padroes.append(padrao)
+    return tuple(padroes), pos
+
+
+def alias_coberto(padroes: Sequence[bytes], alias: bytes) -> bool:
+    """O alias (padrão do .modinfo) só casa com strings que algum padrão da política também casa.
+
+    Um padrão da política não tem curinga além do '*' final. Se o alias repete os bytes dele, esses bytes
+    são literais no alias (o fnmatch do kmod só tem curinga em '*', '?', '[' e '\\'), então tudo o que o
+    alias casa começa com o padrão, ou é igual a ele quando o padrão não termina em '*'. O kmod normaliza
+    '-' para '_' nos dois lados, então a comparação também normaliza."""
+    normal = alias.replace(b"-", b"_")
+    return any(normal.startswith(p[:-1]) if p.endswith(b"*") else normal == p for p in padroes)
+
+
 @dataclass
 class Politica:
     conjunto: int
@@ -204,6 +242,7 @@ class Politica:
     autoriza_componente: bool = False
     permissoes_autorizadas: int = 0
     nomes_autorizados: FrozenSet[str] = field(default_factory=frozenset)
+    padroes_alias: Tuple[bytes, ...] = ()
 
     @property
     def assinatura_bytes(self) -> int:
@@ -211,8 +250,8 @@ class Politica:
 
 
 def ler_politica(bruto: bytes, arvore: int, autoridade_pedida: int, componente: int) -> Optional[Politica]:
-    """Lê AMPO v2 como ``ler_politica`` do C."""
-    if len(bruto) < 6 or bruto[:4] != b"AMPO" or bruto[4] != 2 or bruto[5] not in CONJUNTOS:
+    """Lê AMPO v3 como ``ler_politica`` do C."""
+    if len(bruto) < 6 or bruto[:4] != b"AMPO" or bruto[4] != 3 or bruto[5] not in CONJUNTOS:
         return None
     chave_bytes = CONJUNTOS[bruto[5]][0]
     i = 6
@@ -258,6 +297,13 @@ def ler_politica(bruto: bytes, arvore: int, autoridade_pedida: int, componente: 
             if lido_nomes is None:
                 return None
             nomes_comp, i = lido_nomes
+            if len(bruto) < i + 4:
+                return None
+            num_padroes = u32(bruto, i)
+            lido_padroes = _ler_lista_padroes(bruto, i + 4, num_padroes)
+            if lido_padroes is None:
+                return None
+            padroes_comp, i = lido_padroes
             if a == arvore:
                 if autoridade == autoridade_pedida:
                     pol.autoriza_arvore = True
@@ -265,6 +311,7 @@ def ler_politica(bruto: bytes, arvore: int, autoridade_pedida: int, componente: 
                         pol.autoriza_componente = True
                         pol.permissoes_autorizadas = permissoes
                         pol.nomes_autorizados = nomes_comp
+                        pol.padroes_alias = padroes_comp
                 else:
                     pol.arvore_ambigua = True
     return pol if i == len(bruto) else None
@@ -502,6 +549,9 @@ def conferir_revogacao_e_admissao(pol: Politica, est: Estado, modulo: bytes, com
         return COMPONENTE_NAO_AUTORIZADO
     if not sem_nome_elf and elf.nome not in pol.nomes_autorizados:
         return NOME_MODULO_NAO_AUTORIZADO
+    # alias= vira entrada de modules.alias, que o modprobe consulta antes de modules.builtin.
+    if not sem_nome_elf and not all(alias_coberto(pol.padroes_alias, a) for a in elf.aliases):
+        return ALIAS_NAO_AUTORIZADO
 
     exigidas = ADM_CARGA_LOCKDOWN if (contexto_carga & CTX_LOCKDOWN) else ADM_CARGA_NORMAL
     if contexto_carga & CTX_POS_BOOT:
@@ -726,8 +776,20 @@ def lista_de_variantes() -> List[Tuple[str, FrozenSet[str], str, bool]]:
     ]
 
 
+def codificar_lista_padroes(padroes: Sequence[str]) -> bytes:
+    """Codifica os padrões de alias de uma autorização de AMPO v3, ordenados e sem duplicatas."""
+    unicos = sorted(set(padroes), key=lambda s: s.encode("ascii"))
+    partes = [struct.pack(">I", len(unicos))]
+    for padrao in unicos:
+        b = padrao.encode("ascii")
+        if not padrao_alias_valido(b):
+            raise ValueError(f"padrão de alias inválido: {padrao!r}")
+        partes.append(bytes([len(b)]) + b)
+    return b"".join(partes)
+
+
 def codificar_lista_nomes(nomes: Sequence[str]) -> bytes:
-    """Codifica uma lista de nomes canônicos ordenada para AMPO v2."""
+    """Codifica uma lista de nomes canônicos ordenada para AMPO v3."""
     unicos = sorted(set(nomes), key=lambda s: s.encode("ascii"))
     partes = [struct.pack(">I", len(unicos))]
     for nome in unicos:
